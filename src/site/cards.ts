@@ -532,7 +532,7 @@ export const CARDS: Card[] = [
   },
 ];
 
-/** the whole story when the year has no prompts: say so, show where looped looked, and what to try */
+/** the whole story when the year has no prompts: say so, show where it looked, and what to try */
 export const EMPTY: Card = {
   id: "empty",
   ground: "paper",
@@ -563,9 +563,9 @@ export const EMPTY: Card = {
     return `
       <div class="kicker r" ${i(0)}><b>nothing yet</b></div>
       <div class="gap l"></div>
-      <div class="head r" style="--i:1;text-shadow:6px 6px 0 var(--a)">Nothing<br>to loop<br>yet</div>
+      <div class="head r" style="--i:1;text-shadow:6px 6px 0 var(--a)">Nothing<br>to wrap<br>yet</div>
       <div class="gap"></div>
-      <div class="say s r" ${i(2)}>Looped found <em>no prompts from ${y}</em> on this machine.</div>
+      <div class="say s r" ${i(2)}>Agent Wrapped found <em>no prompts from ${y}</em> on this machine.</div>
       <div class="grow"></div>
       <div class="gap"></div>
       <div class="note r" style="--i:${3};text-transform:uppercase;letter-spacing:.08em;opacity:1">where it looked</div>

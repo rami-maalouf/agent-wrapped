@@ -12,13 +12,13 @@ with sync_playwright() as p:
     page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto(page_path.as_uri())
-    page.wait_for_function("window.looped && document.fonts.status === 'loaded'")
-    ids = page.evaluate("window.looped.ids")
+    page.wait_for_function("window.agentWrapped && document.fonts.status === 'loaded'")
+    ids = page.evaluate("window.agentWrapped.ids")
     first = int(sys.argv[3]) if len(sys.argv) > 3 else 0
     last = int(sys.argv[4]) if len(sys.argv) > 4 else len(ids) - 1
     urls = []
     for i in range(first, last + 1):
-        url = page.evaluate("i => window.looped.png(i)", i)
+        url = page.evaluate("i => window.agentWrapped.png(i)", i)
         (out / f"{i+1:02d}-{ids[i]}.png").write_bytes(base64.b64decode(url.split(",", 1)[1]))
         urls.append(url)
     # contact sheets, four cards wide

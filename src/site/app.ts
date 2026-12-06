@@ -6,7 +6,7 @@ import { LOGO } from "./charts.ts";
 
 const W = 1080;
 const H = 1920;
-const BRAND = "Looped";
+const BRAND = "Agent Wrapped";
 
 const wrapped = JSON.parse(document.getElementById("data")!.textContent!) as Wrapped;
 // a year with no prompts gets one card that says so, not a story of zeros
@@ -16,7 +16,7 @@ const GROUND: Record<string, string> = { paper: "#efe7d6", ink: "#3a3226", orang
 
 const state = {
   index: Math.max(0, cards.findIndex((c) => c.id === location.hash.slice(1))),
-  showNames: readFlag("looped-names"),
+  showNames: readFlag("agent-wrapped-names"),
 };
 
 function readFlag(key: string): boolean {
@@ -184,7 +184,7 @@ function download(url: string, name: string) {
   a.download = name;
   a.click();
 }
-const fileName = (k: number) => `looped-${wrapped.meta.year}-${String(k + 1).padStart(2, "0")}-${cards[k]!.id}.png`;
+const fileName = (k: number) => `agent-wrapped-${wrapped.meta.year}-${String(k + 1).padStart(2, "0")}-${cards[k]!.id}.png`;
 
 async function save() {
   toast("saving card");
@@ -199,7 +199,7 @@ async function saveAll() {
 }
 function toggleNames() {
   state.showNames = !state.showNames;
-  writeFlag("looped-names", state.showNames);
+  writeFlag("agent-wrapped-names", state.showNames);
   render(false);
 }
 
@@ -254,8 +254,8 @@ document.addEventListener("keydown", (e) => {
 });
 addEventListener("resize", layout);
 
-// for tools that take pictures of the page: window.looped.png(i) gives a data url
-(window as any).looped = { png, count: cards.length, ids: cards.map((c) => c.id) };
+// for tools that take pictures of the page: window.agentWrapped.png(i) gives a data url
+(window as any).agentWrapped = { png, count: cards.length, ids: cards.map((c) => c.id) };
 
 layout();
 document.fonts.ready.then(() => render());

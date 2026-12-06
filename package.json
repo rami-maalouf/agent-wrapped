@@ -1,22 +1,47 @@
 {
   "name": "agent-wrapped",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
-  "description": "your year with coding agents, across every harness. local-first.",
+  "description": "your year with coding agents, across every harness, as cards you can share. it runs on your machine and uploads nothing.",
+  "keywords": [
+    "wrapped",
+    "coding-agents",
+    "claude-code",
+    "codex",
+    "cursor",
+    "gemini-cli",
+    "opencode",
+    "t3-code"
+  ],
+  "license": "MIT",
+  "author": "Rami Maalouf",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rami-maalouf/agent-wrapped.git"
+  },
+  "homepage": "https://github.com/rami-maalouf/agent-wrapped#readme",
+  "bugs": "https://github.com/rami-maalouf/agent-wrapped/issues",
   "bin": {
     "agent-wrapped": "src/cli.ts"
   },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
-    "collect": "bun run src/cli.ts",
+    "agent-wrapped": "bun run src/cli.ts",
+    "demo": "bun run src/cli.ts --demo --out out/demo",
     "typecheck": "bunx tsc --noEmit"
   },
-  "devDependencies": {
+  "dependencies": {
     "@fontsource-variable/big-shoulders-display": "^5.3.0",
     "@fontsource-variable/fraunces": "^5.3.0",
     "@fontsource/dm-mono": "^5.3.0",
+    "modern-screenshot": "^4.7.0"
+  },
+  "devDependencies": {
     "@types/bun": "latest",
-    "modern-screenshot": "^4.7.0",
     "typescript": "^5.6.0"
   }
 }

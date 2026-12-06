@@ -4,12 +4,14 @@
   "workspaces": {
     "": {
       "name": "agent-wrapped",
-      "devDependencies": {
+      "dependencies": {
         "@fontsource-variable/big-shoulders-display": "^5.3.0",
         "@fontsource-variable/fraunces": "^5.3.0",
         "@fontsource/dm-mono": "^5.3.0",
-        "@types/bun": "latest",
         "modern-screenshot": "^4.7.0",
+      },
+      "devDependencies": {
+        "@types/bun": "latest",
         "typescript": "^5.6.0",
       },
     },

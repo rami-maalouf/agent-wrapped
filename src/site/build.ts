@@ -12,7 +12,6 @@ const FONTS: { family: string; file: string; weight: string; style: string }[] =
 
 export async function buildSite(wrapped: Wrapped): Promise<string> {
   const dir = import.meta.dir;
-  const root = join(dir, "..", "..");
   const bundle = await Bun.build({ entrypoints: [join(dir, "app.ts")], target: "browser", minify: true });
   if (!bundle.success) throw new Error(bundle.logs.map(String).join("\n"));
   const js = await bundle.outputs[0]!.text();
@@ -20,7 +19,8 @@ export async function buildSite(wrapped: Wrapped): Promise<string> {
 
   let faces = "";
   for (const f of FONTS) {
-    const bytes = await Bun.file(join(root, "node_modules", f.file)).arrayBuffer();
+    // resolve from this file, so the fonts are found in a clone and in an installed package alike
+    const bytes = await Bun.file(Bun.resolveSync(f.file, dir)).arrayBuffer();
     const b64 = Buffer.from(bytes).toString("base64");
     faces += `@font-face{font-family:"${f.family}";font-style:${f.style};font-weight:${f.weight};font-display:block;src:url(data:font/woff2;base64,${b64}) format("woff2")}\n`;
   }
@@ -33,7 +33,7 @@ export async function buildSite(wrapped: Wrapped): Promise<string> {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<title>Looped ${wrapped.meta.year}</title>
+<title>Agent Wrapped ${wrapped.meta.year}</title>
 <style>${faces}${css}</style>
 </head>
 <body>
