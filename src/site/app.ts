@@ -134,7 +134,7 @@ function render(animate = true) {
   glow.style.background = `radial-gradient(closest-side, ${GROUND[card.ground]}, transparent)`;
   prevBtn.disabled = state.index === 0;
   nextBtn.disabled = state.index === cards.length - 1;
-  namesBtn.textContent = state.showNames ? "names: shown" : "names: hidden";
+  namesBtn.textContent = state.showNames ? "names on" : "names off";
   namesBtn.classList.toggle("on", state.showNames);
   history.replaceState(null, "", `#${card.id}`);
 }
