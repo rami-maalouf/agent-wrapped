@@ -373,7 +373,7 @@ export const CARDS: Card[] = [
         <div><div class="n">${short(v.please)}</div><div class="l">times you said please</div></div>
         <div><div class="n">${short(v.thanks)}</div><div class="l">thank-yous</div></div>
         <div><div class="n">${short(v.questions)}</div><div class="l">prompts that were questions</div></div>
-        <div><div class="n acc">${short(v.swears)}</div><div class="l">prompts with a swear word in them</div></div>
+        <div><div class="n acc">${short(v.swears)}</div><div class="l">swear words typed</div></div>
       </div>
       <div class="gap"></div>
       <div class="say s r" ${i(9)}>${manners > v.swears * 3 ? "Polite to the machines. They will remember that." : v.swears > manners ? "More heat than manners. The agents took it well." : "Firm but fair."}</div>`;
