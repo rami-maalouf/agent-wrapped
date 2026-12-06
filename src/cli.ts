@@ -74,4 +74,16 @@ const html = await buildSite(wrapped);
 const page = join(outDir, "index.html");
 writeFileSync(page, html);
 log(`\nwrote ${page}`);
+// little or no history: say it here too, so nobody opens a page they did not expect
+if (wrapped.totals.prompts === 0) {
+  const years = new Set<number>();
+  for (const s of wrapped.meta.sources) {
+    if (!s.found || !s.coverage) continue;
+    for (let y = new Date(s.coverage.from).getFullYear(); y <= new Date(s.coverage.to).getFullYear(); y++) if (y !== year) years.add(y);
+  }
+  log(`no prompts from ${year} on this machine.`);
+  log(years.size ? `the stores here hold history from ${[...years].sort().join(", ")}: try --year ${Math.max(...years)}` : "try --demo to see the story with sample data.");
+} else if (wrapped.totals.prompts < 40) {
+  log(`only ${wrapped.totals.prompts} prompts from ${year}: the story is short, and it grows as you use your agents.`);
+}
 if (flag("open")) Bun.spawn(["open", page]);

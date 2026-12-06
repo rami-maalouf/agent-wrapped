@@ -1,7 +1,7 @@
 // the page shell: shows one card at a time, scales it to the window, moves between cards, saves a card as an image.
 import { domToPng } from "modern-screenshot";
 import type { Wrapped } from "../wrapped.ts";
-import { CARDS, type Card } from "./cards.ts";
+import { CARDS, EMPTY, type Card } from "./cards.ts";
 import { LOGO } from "./charts.ts";
 
 const W = 1080;
@@ -9,7 +9,9 @@ const H = 1920;
 const BRAND = "Looped";
 
 const wrapped = JSON.parse(document.getElementById("data")!.textContent!) as Wrapped;
-const cards: Card[] = CARDS.filter((c) => !c.when || c.when(wrapped));
+// a year with no prompts gets one card that says so, not a story of zeros
+const cards: Card[] = wrapped.totals.prompts === 0 ? [EMPTY] : CARDS.filter((c) => !c.when || c.when(wrapped));
+const solo = cards.length === 1;
 const GROUND: Record<string, string> = { paper: "#efe7d6", ink: "#3a3226", orange: "#ff4f1a", blue: "#2440f5", yellow: "#ffc928", pink: "#ff7ab8", green: "#0a9d7a" };
 
 const state = {
@@ -66,6 +68,8 @@ const prevBtn = app.querySelector<HTMLButtonElement>(".prev")!;
 const nextBtn = app.querySelector<HTMLButtonElement>(".next")!;
 const namesBtn = app.querySelector<HTMLButtonElement>(".names")!;
 document.documentElement.style.setProperty("--grain", `url(${grain()})`);
+// one card: nothing to move between, nothing to share
+app.classList.toggle("solo", solo);
 
 function layout() {
   const room = innerWidth <= 720 ? 70 : 96;
@@ -244,6 +248,7 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key === "ArrowRight" || e.key === " ") go(1);
   else if (e.key === "ArrowLeft") go(-1);
+  else if (solo) return;
   else if (e.key.toLowerCase() === "s") void save();
   else if (e.key.toLowerCase() === "n") toggleNames();
 });

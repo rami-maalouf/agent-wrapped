@@ -5,7 +5,19 @@ import type { Wrapped } from "../wrapped.ts";
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 const fmt = (n: number) => n.toLocaleString("en-US");
 
+/** below this many prompts the scores are noise, so nobody gets judged */
+const MIN_PROMPTS = 40;
+
 export function pickArchetype(w: Wrapped): Wrapped["archetype"] {
+  if (w.totals.prompts < MIN_PROMPTS) {
+    return {
+      id: "newcomer",
+      name: "The Newcomer",
+      line: "Too early for a verdict. The agents are still learning your name.",
+      reasons: [`${fmt(w.totals.prompts)} ${w.totals.prompts === 1 ? "prompt" : "prompts"} so far`, `the verdict needs ${MIN_PROMPTS}`],
+      runnerUp: null,
+    };
+  }
   const p = Math.max(1, w.totals.prompts);
   const topModelShare = w.models[0]?.share ?? 0;
   const strongHarnesses = w.harnesses.filter((h) => h.share >= 0.08).length;

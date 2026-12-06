@@ -164,3 +164,6 @@ svg text { font-family: var(--mono); }
 .sheet li { margin-bottom: 4px; }
 .sheet .x { position: absolute; top: 18px; right: 18px; font: 500 12px var(--mono); text-transform: uppercase; letter-spacing: .08em; background: var(--ink); color: var(--paper); border: 0; padding: 8px 12px; border-radius: 99px; cursor: pointer; }
 @media (max-width: 720px) { .sheet .paper { padding: 28px 22px; } .sheet dl { grid-template-columns: 1fr; gap: 2px; } .sheet dd { margin-bottom: 10px; } }
+
+/* a one-card story: no moving, no saving */
+.solo .side, .solo .hint, .solo .bars, .solo .dock .names, .solo .dock .save, .solo .dock .saveall { display: none; }

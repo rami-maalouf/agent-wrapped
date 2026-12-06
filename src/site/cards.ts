@@ -40,6 +40,10 @@ const short = (n: number) => {
 /** a number that counts up when the card opens */
 const count = (n: number, decimals = 0) => `<span data-count="${n}" data-dec="${decimals}">${decimals ? n.toFixed(decimals) : int(n)}</span>`;
 const i = (n: number) => `style="--i:${n}"`;
+/** 1 -> "1 prompt", 12 -> "12 prompts" */
+const some = (n: number, one: string, many = `${one}s`) => `${int(n)} ${n === 1 ? one : many}`;
+/** below this many prompts a card about habits or hours has nothing true to say */
+const ENOUGH = 10;
 
 const LETTERS = "ABCDEFGHIJKLMNOP";
 const KIND: Record<string, string> = { shell: "shell", read: "reading", edit: "editing", search: "searching", mcp: "mcp", agent: "agents", web: "web", skill: "skills", plan: "planning", other: "other" };
@@ -89,7 +93,7 @@ export const CARDS: Card[] = [
       </div>
       <div class="note r" style="--i:${3};text-transform:uppercase;letter-spacing:.08em">one tick per day &nbsp;/&nbsp; ${legend}</div>
       <div class="grow"></div>
-      <div class="say r" ${i(4)}>One human. <em>${w.harnesses.length} harness${w.harnesses.length === 1 ? "" : "es"}.</em> ${w.modelCount} models. Here is what you made them do.</div>`;
+      <div class="say r" ${i(4)}>One human. <em>${w.harnesses.length} harness${w.harnesses.length === 1 ? "" : "es"}.</em> ${some(w.modelCount, "model")}. Here is what you made them do.</div>`;
     },
   },
   {
@@ -106,11 +110,15 @@ export const CARDS: Card[] = [
       <div class="gap"></div>
       <div class="mega r" data-fit="400" ${i(2)}>${count(w.totals.prompts)}</div>
       <div class="gap"></div>
-      <div class="unit r" ${i(3)}>times</div>
+      <div class="unit r" ${i(3)}>${w.totals.prompts === 1 ? "time" : "times"}</div>
       <div class="grow"></div>
       <div class="r" ${i(4)}>${months(w.days.prompts, w.meta.year, { width: 912, height: 420 })}</div>
       <div class="gap"></div>
-      <div class="say s r" ${i(5)}>That is <em>${int(perDay)} prompts</em> on each of your ${int(w.totals.activeDays)} active days.${b ? ` On ${day(b.date)} you sent <em>${int(b.prompts)}</em>.` : ""}</div>`;
+      <div class="say s r" ${i(5)}>${
+        w.totals.activeDays <= 1
+          ? `All of it on <em>one day</em>${b ? `: ${day(b.date)}` : ""}.`
+          : `That is <em>${some(perDay, "prompt")}</em> on each of your ${int(w.totals.activeDays)} active days.${b ? ` On ${day(b.date)} you sent <em>${int(b.prompts)}</em>.` : ""}`
+      }</div>`;
     },
   },
   {
@@ -159,7 +167,7 @@ export const CARDS: Card[] = [
       <div class="gap"></div>
       ${rank(w.harnesses.slice(0, 5).map((h) => ({ name: esc(h.name), value: `${pct(h.share)} &nbsp;/&nbsp; ${short(h.prompts)} prompts`, share: h.share, color: HARNESS_COLOR[h.id] })), 2)}
       <div class="grow"></div>
-      <div class="say s r" ${i(8)}>${w.harnesses.length > 1 ? `You opened <em>${int(w.totals.sessions)} sessions</em> across ${w.harnesses.length} harnesses.` : `You opened <em>${int(w.totals.sessions)} sessions</em> this year.`}</div>`,
+      <div class="say s r" ${i(8)}>${w.harnesses.length > 1 ? `You opened <em>${some(w.totals.sessions, "session")}</em> across ${w.harnesses.length} harnesses.` : `You opened <em>${some(w.totals.sessions, "session")}</em> this year.`}</div>`,
   },
   {
     id: "models",
@@ -173,7 +181,7 @@ export const CARDS: Card[] = [
       <div class="gap"></div>
       ${rank(w.models.slice(0, 5).map((m) => ({ name: esc(m.label), value: `${pct(m.share)} of output`, share: m.share })), 2)}
       <div class="grow"></div>
-      <div class="say s r" ${i(8)}><em>${w.modelCount} different models</em> worked for you this year. ${esc(w.models[0]!.label)} alone wrote ${short(w.models[0]!.outputTokens)} tokens.</div>`,
+      <div class="say s r" ${i(8)}>${w.modelCount === 1 ? "<em>One model</em> did all the work this year." : `<em>${w.modelCount} different models</em> worked for you this year.`} ${esc(w.models[0]!.label)} alone wrote ${short(w.models[0]!.outputTokens)} tokens.</div>`,
   },
   {
     id: "eras",
@@ -206,15 +214,16 @@ export const CARDS: Card[] = [
       <div class="gap"></div>
       <div class="say r" ${i(1)}>Where it all went</div>
       <div class="gap"></div>
-      ${rank(w.projects.slice(0, 5).map((p, k) => ({ name: projectName(p.name, k, v.showNames), value: `${pct(p.share)} &nbsp;/&nbsp; ${int(p.sessions)} sessions`, share: p.share })), 2)}
+      ${rank(w.projects.slice(0, 5).map((p, k) => ({ name: projectName(p.name, k, v.showNames), value: `${pct(p.share)} &nbsp;/&nbsp; ${some(p.sessions, "session")}`, share: p.share })), 2)}
       <div class="grow"></div>
-      <div class="say s r" ${i(8)}>You worked in <em>${int(w.projectCount)} projects</em>. One of them got ${pct(w.projects[0]!.share)} of you.</div>
+      <div class="say s r" ${i(8)}>${w.projectCount === 1 ? "You worked in <em>one project</em>. It got all of you." : `You worked in <em>${int(w.projectCount)} projects</em>. One of them got ${pct(w.projects[0]!.share)} of you.`}</div>
       ${v.showNames ? "" : `<div class="gap s"></div><div class="note r" ${i(9)}>names are hidden. press N to show them.</div>`}`,
   },
   {
     id: "clock",
     ground: "pink",
     label: "the hours",
+    when: (w) => w.totals.prompts >= ENOUGH,
     html: (w) => {
       const r = w.records;
       const line = r.nightShare >= 0.25 ? "You are a night creature." : r.morningShare >= 0.25 ? "You start before the sun." : r.peakHour >= 12 && r.peakHour < 18 ? "You are an afternoon engine." : r.peakHour >= 18 ? "You come alive after dinner." : "You do your best asking before lunch.";
@@ -244,14 +253,14 @@ export const CARDS: Card[] = [
       return `
       <div class="kicker r" ${i(0)}><b>the calendar</b></div>
       <div class="gap"></div>
-      <div class="row r" ${i(1)}><div class="mega m">${count(w.totals.activeDays)}</div><div class="unit">days<br>on</div></div>
+      <div class="row r" ${i(1)}><div class="mega m">${count(w.totals.activeDays)}</div><div class="unit">${w.totals.activeDays === 1 ? "day" : "days"}<br>on</div></div>
       <div class="gap l"></div>
       <div class="r" ${i(2)}>${dotYear(w.days.prompts, w.meta.year, { width: 912, lastDay: last })}</div>
       <div class="gap s"></div>
       <div class="note r" ${i(3)}>one dot per day. bigger dot, busier day.</div>
       <div class="grow"></div>
       <div class="stats r" ${i(4)}>
-        <div><div class="n">${s ? s.days : 0} days</div><div class="l">longest streak${s ? `<br>${day(s.from)} to ${day(s.to)}` : ""}</div></div>
+        <div><div class="n">${s ? s.days : 0} ${s?.days === 1 ? "day" : "days"}</div><div class="l">longest streak${s ? `<br>${day(s.from)} to ${day(s.to)}` : ""}</div></div>
         <div><div class="n acc">${b ? day(b.date) : "none"}</div><div class="l">busiest day${b ? `<br>${int(b.prompts)} prompts` : ""}</div></div>
       </div>`;
     },
@@ -273,7 +282,7 @@ export const CARDS: Card[] = [
       <div class="gap l"></div>
       <div class="r" ${i(3)}>${lanes(p.count)}</div>
       <div class="grow"></div>
-      <div class="say s r" ${i(5)}>Your agents logged <em>${int(w.totals.agentHours)} hours</em>. The clock only saw ${int(w.totals.wallHours)}. That is ${ratio.toFixed(1)} sessions busy for every hour that passed.</div>`;
+      <div class="say s r" ${i(5)}>Your agents logged <em>${some(w.totals.agentHours, "hour")}</em>. The clock only saw ${int(w.totals.wallHours)}.${ratio >= 1.1 ? ` That is ${ratio.toFixed(1)} sessions busy for every hour that passed.` : ""}</div>`;
     },
   },
   {
@@ -288,12 +297,12 @@ export const CARDS: Card[] = [
       <div class="gap"></div>
       <div class="row r" ${i(2)}><div class="mega m" data-fit="300">${count(w.delegation.spawns)}</div></div>
       <div class="gap s"></div>
-      <div class="unit r" ${i(3)}>agents of their own</div>
+      <div class="unit r" ${i(3)}>${w.delegation.spawns === 1 ? "agent of its own" : "agents of their own"}</div>
       <div class="gap"></div>
       <div class="r" ${i(4)}>${flows(w.delegation.pairs, { width: 912, height: 640 })}</div>
       <div class="note r" style="--i:${5};display:flex;justify-content:space-between;text-transform:uppercase;letter-spacing:.08em"><span>who asked</span><span>who got the job</span></div>
       <div class="grow"></div>
-      <div class="say s r" ${i(6)}>${w.delegation.crossVendor > 0 ? `<em>${int(w.delegation.crossVendor)} of those jobs</em> went to a model from a rival lab.` : `Every one of those jobs stayed inside one lab.`}</div>`,
+      <div class="say s r" ${i(6)}>${w.delegation.crossVendor > 0 ? `<em>${int(w.delegation.crossVendor)} of ${w.delegation.spawns === 1 ? "that job" : "those jobs"}</em> went to a model from a rival lab.` : w.delegation.spawns === 1 ? "That job stayed inside one lab." : "Every one of those jobs stayed inside one lab."}</div>`,
   },
   {
     id: "tools",
@@ -311,7 +320,7 @@ export const CARDS: Card[] = [
       <div class="gap l"></div>
       <div class="mega l r" data-fit="300" ${i(1)}>${count(w.tools.total)}</div>
       <div class="gap"></div>
-      <div class="unit r" ${i(2)}>tool calls</div>
+      <div class="unit r" ${i(2)}>${w.tools.total === 1 ? "tool call" : "tool calls"}</div>
       <div class="gap"></div>
       <div class="say s r" ${i(3)}>For every prompt you sent, your agents reached for a tool <em>${w.tools.perPrompt} times</em>.</div>
       <div class="gap l"></div>
@@ -330,6 +339,7 @@ export const CARDS: Card[] = [
     id: "voice",
     ground: "paper",
     label: "your voice",
+    when: (w) => w.voice.words > 0 && w.voice.topWords.length >= 3,
     html: (w) => {
       const [num, unit] = big(w.voice.words);
       const sizes = [128, 108, 92, 80, 72, 64, 58, 54, 50, 46, 44, 42, 40, 38];
@@ -355,10 +365,12 @@ export const CARDS: Card[] = [
     id: "habits",
     ground: "pink",
     label: "the habits",
+    when: (w) => w.totals.prompts >= ENOUGH,
     html: (w) => {
       const v = w.voice;
       const fav = v.favorites.slice(0, 5);
       const manners = v.please + v.thanks;
+      const [verdict, after] = manners > v.swears * 3 ? ["Polite to the machines", "They will remember that."] : v.swears > manners ? ["More heat than manners", "The agents took it well."] : ["Firm but fair", "No notes from the agents."];
       return `
       <div class="kicker r" ${i(0)}><b>the habits</b></div>
       <div class="gap"></div>
@@ -366,7 +378,7 @@ export const CARDS: Card[] = [
         fav.length
           ? `<div class="say r" ${i(1)}>Your greatest hits</div><div class="gap"></div>
         ${fav.map((f, k) => `<div class="r" style="--i:${2 + k};display:flex;align-items:baseline;justify-content:space-between;border-top:3px solid var(--fg);padding:16px 0 10px"><span style="font:900 ${k === 0 ? 150 : 96}px/.88 var(--display);text-transform:uppercase;${k === 0 ? "text-shadow:6px 6px 0 var(--b)" : ""}">&ldquo;${esc(f.name)}&rdquo;</span><span style="font:500 30px var(--mono)">&times;${int(f.n)}</span></div>`).join("")}`
-          : `<div class="say r" ${i(1)}>How you talk to them</div>`
+          : `<div class="say r" ${i(1)}>How you talk to them</div><div class="gap l"></div><div class="head r" style="--i:2;text-shadow:6px 6px 0 var(--b)">${verdict}</div>`
       }
       <div class="grow"></div>
       <div class="stats r" ${i(8)}>
@@ -376,7 +388,7 @@ export const CARDS: Card[] = [
         <div><div class="n acc">${short(v.swears)}</div><div class="l">swear words typed</div></div>
       </div>
       <div class="gap"></div>
-      <div class="say s r" ${i(9)}>${manners > v.swears * 3 ? "Polite to the machines. They will remember that." : v.swears > manners ? "More heat than manners. The agents took it well." : "Firm but fair."}</div>`;
+      <div class="say s r" ${i(9)}>${fav.length ? `${verdict}. ${after}` : after}</div>`;
     },
   },
   {
@@ -421,7 +433,7 @@ export const CARDS: Card[] = [
       <div class="gap"></div>
       <div class="mega r" data-fit="400" ${i(2)}>${count(w.chaos.interrupts)}</div>
       <div class="gap"></div>
-      <div class="unit r" ${i(3)}>times</div>
+      <div class="unit r" ${i(3)}>${w.chaos.interrupts === 1 ? "time" : "times"}</div>
       <div class="gap"></div>
       <div class="say s r" ${i(4)}>That is <em>${w.chaos.perHundredPrompts} stops</em> for every 100 prompts.</div>
       <div class="grow"></div>
@@ -491,8 +503,9 @@ export const CARDS: Card[] = [
         { n: tu ? `${tn}${tu[0]!.toUpperCase()}` : tn, l: "tokens" },
         { n: String(w.totals.activeDays), l: "active days" },
         { n: String(w.records.peakParallel?.count ?? 1), l: "sessions at once, at peak" },
-        { n: short(w.delegation.spawns), l: "agents started by agents" },
-        { n: short(w.code.prs || w.code.commits), l: w.code.prs ? "pull requests" : "commits" },
+        // a zero says nothing on the card people share: show a number that is true and not empty
+        w.delegation.spawns > 0 ? { n: short(w.delegation.spawns), l: "agents started by agents" } : { n: short(w.totals.sessions), l: w.totals.sessions === 1 ? "session" : "sessions" },
+        w.code.prs > 0 ? { n: short(w.code.prs), l: "pull requests" } : w.code.commits > 0 ? { n: short(w.code.commits), l: "commits" } : { n: short(w.modelCount), l: w.modelCount === 1 ? "model" : "models" },
       ];
       const line = (k: string, val: string) => `<div style="display:flex;justify-content:space-between;align-items:baseline;border-top:3px solid var(--fg);padding:14px 0 10px"><span style="font:500 24px var(--mono);letter-spacing:.08em;text-transform:uppercase">${k}</span><span style="font:900 64px/.9 var(--display);text-transform:uppercase;text-align:right">${val}</span></div>`;
       return `
@@ -518,3 +531,49 @@ export const CARDS: Card[] = [
     },
   },
 ];
+
+/** the whole story when the year has no prompts: say so, show where looped looked, and what to try */
+export const EMPTY: Card = {
+  id: "empty",
+  ground: "paper",
+  label: "nothing yet",
+  html: (w) => {
+    const y = w.meta.year;
+    const monthOf = (ts: number) => `${MONTHS[new Date(ts).getMonth()]} ${new Date(ts).getFullYear()}`;
+    const span = (c: { from: number; to: number }) => (monthOf(c.from) === monthOf(c.to) ? monthOf(c.from) : `${monthOf(c.from)} to ${monthOf(c.to)}`);
+    const found = w.meta.sources.filter((s) => s.found);
+    // the newest other year that a store on this machine still holds
+    const years = new Set<number>();
+    for (const s of found) {
+      if (!s.coverage) continue;
+      for (let k = new Date(s.coverage.from).getFullYear(); k <= new Date(s.coverage.to).getFullYear(); k++) if (k !== y) years.add(k);
+    }
+    const other = years.size ? Math.max(...years) : null;
+    const rows = w.meta.sources
+      .map((s) => {
+        const status = !s.found ? "not found" : s.coverage ? span(s.coverage) : "found, no history";
+        return `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:24px;border-top:3px solid var(--fg);padding:13px 0 9px;${s.found ? "" : "opacity:.45"}"><span style="font:900 46px/.9 var(--display);text-transform:uppercase">${esc(s.name)}</span><span style="font:500 24px var(--mono);letter-spacing:.06em;text-transform:uppercase;text-align:right">${status}</span></div>`;
+      })
+      .join("");
+    const next = other
+      ? `Your history on this machine is from <em>${other}</em>. Run it again with:`
+      : found.length
+        ? `The stores are here, but they hold nothing from ${y}. See the story with sample data:`
+        : `No agent harness has history here. See the story with sample data:`;
+    return `
+      <div class="kicker r" ${i(0)}><b>nothing yet</b></div>
+      <div class="gap l"></div>
+      <div class="head r" style="--i:1;text-shadow:6px 6px 0 var(--a)">Nothing<br>to loop<br>yet</div>
+      <div class="gap"></div>
+      <div class="say s r" ${i(2)}>Looped found <em>no prompts from ${y}</em> on this machine.</div>
+      <div class="grow"></div>
+      <div class="gap"></div>
+      <div class="note r" style="--i:${3};text-transform:uppercase;letter-spacing:.08em;opacity:1">where it looked</div>
+      <div class="gap s"></div>
+      <div class="r" ${i(4)}>${rows}<div style="border-top:3px solid var(--fg)"></div></div>
+      <div class="gap"></div>
+      <div class="say s r" ${i(5)}>${next}</div>
+      <div class="gap s"></div>
+      <div class="r" ${i(6)}><span class="tag fill" style="text-transform:none;font-size:30px;padding:10px 22px">--${other ? `year ${other}` : "demo"}</span></div>`;
+  },
+};
