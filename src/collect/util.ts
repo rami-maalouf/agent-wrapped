@@ -9,9 +9,19 @@ export function openReadOnly(path: string): Database | null {
   try {
     const db = new Database(path, { readonly: true });
     db.exec("pragma query_only = on");
+    // the open is lazy: read once, so a store that cannot be read fails here and not later
+    db.query("select count(*) from sqlite_master").get();
     return db;
   } catch {
-    return null;
+    // some stores refuse a plain read-only open while their app is closed (sqlite wants to
+    // write a lock or journal file). immutable mode reads the file as it is and writes nothing.
+    try {
+      const db = new Database(`file:${encodeURI(path)}?immutable=1`, { readonly: true });
+      db.query("select count(*) from sqlite_master").get();
+      return db;
+    } catch {
+      return null;
+    }
   }
 }
 

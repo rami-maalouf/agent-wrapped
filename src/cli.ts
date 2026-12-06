@@ -24,6 +24,18 @@ const log = (msg: string) => process.stderr.write(`${msg}\n`);
 
 const COLLECTORS: Harness[] = ["claude-code", "codex", "cursor", "antigravity", "gemini-cli", "devin", "opencode"];
 
+// a live store can refuse one read while its app writes to it. try again before giving up.
+async function retry<T>(run: () => Promise<T>, tries = 4): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await run();
+    } catch (err) {
+      if (attempt >= tries) throw err;
+      await Bun.sleep(400 * attempt);
+    }
+  }
+}
+
 async function collectAll(): Promise<Wrapped> {
   const window = yearWindow(year);
   const ctx = { home: homedir(), ...window, log: (m: string) => log(`  ${m}`) };
@@ -32,7 +44,7 @@ async function collectAll(): Promise<Wrapped> {
     const started = Date.now();
     try {
       const mod = (await import(`./collect/${name}.ts`)) as { collect: Collector };
-      const r = await mod.collect(ctx);
+      const r = await retry(() => mod.collect(ctx));
       results.push(r);
       log(`${r.found ? "read" : "none"}  ${name.padEnd(12)} ${r.prompts.length} prompts, ${r.responses.length} responses, ${r.tools.length} tool calls  (${((Date.now() - started) / 1000).toFixed(1)}s)`);
     } catch (err) {
@@ -47,7 +59,7 @@ async function collectAll(): Promise<Wrapped> {
   try {
     const started = Date.now();
     const mod = (await import("./collect/t3.ts")) as { collect: (c: typeof ctx) => Promise<T3Result> };
-    t3 = await mod.collect(ctx);
+    t3 = await retry(() => mod.collect(ctx));
     log(`${t3.found ? "read" : "none"}  ${"t3".padEnd(12)} ${t3.threads.length} threads, ${t3.runs.length} runs, ${t3.subagents.length} subagents  (${((Date.now() - started) / 1000).toFixed(1)}s)`);
   } catch (err) {
     log(`fail  t3           ${(err as Error).message}`);
