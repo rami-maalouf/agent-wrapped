@@ -51,7 +51,7 @@ body {
 .dock button:hover { background: var(--paper); color: var(--ink); }
 .dock button.on { background: var(--yellow); color: var(--ink); border-color: var(--yellow); }
 .hint { position: fixed; top: 16px; right: 20px; font: 400 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: rgba(239,231,214,.4); }
-@media (max-width: 720px) { .side, .hint { display: none; } .dock { bottom: 10px; } .dock button { padding: 8px 11px; font-size: 11px; } }
+@media (max-width: 720px) { .side, .hint { display: none; } .dock { bottom: 10px; left: 8px; right: 8px; transform: none; justify-content: center; gap: 6px; } .dock button { flex: 1; min-width: 0; padding: 9px 4px; font-size: 10px; letter-spacing: .03em; overflow: hidden; text-overflow: ellipsis; } }
 
 /* ---- the card ---- */
 .card {
