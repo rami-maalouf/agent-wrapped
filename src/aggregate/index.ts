@@ -29,6 +29,9 @@ const builtinCommand = (text: string) => {
   return !!m && BUILTIN.has(m[1]!.toLowerCase());
 };
 
+// longer prompts are treated as pasted or agent-written text
+const MAX_TYPED_WORDS = 2000;
+
 // a session counts as active while its events are at most this far apart
 const GAP_MS = 5 * 60_000;
 // one lone event still counts as a little work
@@ -141,7 +144,6 @@ export function aggregate(input: AggregateInput): Wrapped {
     arr.push(ts);
   };
 
-  let sessions = 0;
   let subagentSessions = 0;
   let nativeFromT3 = 0;
   let nativeTotal = 0;
@@ -151,7 +153,6 @@ export function aggregate(input: AggregateInput): Wrapped {
       sessionHarness.set(k, s.harness);
       if (s.isSubagent) subagentSessions++;
       else {
-        sessions++;
         nativeTotal++;
         if (merged.owned.has(s.id)) nativeFromT3++;
       }
@@ -228,6 +229,9 @@ export function aggregate(input: AggregateInput): Wrapped {
       const text = p.text ?? "";
       const tokens = text.match(/\S+/g) ?? [];
       const wc = tokens.length;
+      // a prompt this long is a paste or an agent's brief, not typing. it still counts as a
+      // prompt, but it stays out of the word statistics.
+      if (wc > MAX_TYPED_WORDS) continue;
       promptWords.push(wc);
       wordsTyped += wc;
       if (!longest || wc > longest.words) longest = { words: wc, date: dayKey(p.ts) };
@@ -539,7 +543,7 @@ export function aggregate(input: AggregateInput): Wrapped {
     },
     totals: {
       prompts,
-      sessions,
+      sessions: [...perHarness.values()].reduce((a, h) => a + h.sessions.size, 0),
       subagentSessions,
       responses,
       toolCalls,

@@ -342,7 +342,7 @@ export const CARDS: Card[] = [
       <div class="gap"></div>
       <div class="unit r" ${i(3)}>${unit} words</div>
       <div class="gap"></div>
-      <div class="say s r" ${i(4)}>Your average prompt ran <em>${int(w.voice.avgWords)} words</em>.${w.voice.longest ? ` The longest ran ${int(w.voice.longest.words)}.` : ""}</div>
+      <div class="say s r" ${i(4)}>Your average prompt ran <em>${int(w.voice.avgWords)} words</em>. Half of them were ${int(w.voice.medianWords)} words or fewer.</div>
       <div class="grow"></div>
       <div class="note r" style="--i:${5};text-transform:uppercase;letter-spacing:.08em;opacity:1">the words you lean on</div>
       <div class="gap s"></div>

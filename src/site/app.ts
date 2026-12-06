@@ -211,7 +211,8 @@ function about() {
     <h2>The numbers</h2>
     <p>Everything on these cards was counted on this machine, from the history files that each harness keeps. Nothing was uploaded. The page is one file and it makes no network calls.</p>
     <dl>
-      <dt>Prompt</dt><dd>One message that the human typed. Tool results, injected context and messages between agents do not count.</dd>
+      <dt>Prompt</dt><dd>One message that the human typed. Tool results, injected context and messages between agents do not count. A prompt of more than 2,000 words counts as a prompt, but its words do not count as typed.</dd>
+      <dt>Session</dt><dd>A conversation in which the human typed one prompt or more. Script runs and sessions that an agent started are not sessions here, but their tokens and tool calls are counted.</dd>
       <dt>Tokens</dt><dd>Fresh input, cache writes, cache reads and output, added up as each harness recorded them. Cache reads are most of the total: an agent reads the same context again on each step.</dd>
       <dt>Sessions live at once</dt><dd>A session is live while its events are at most five minutes apart. The peak is the most sessions live at the same moment.</dd>
       <dt>Agent hours</dt><dd>The live time of all sessions, added up. Clock hours count each moment once.</dd>
