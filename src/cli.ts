@@ -91,8 +91,9 @@ if (command === "fleet") {
 goal: one page that counts ${year} across all the machines where this person runs coding agents.
 
 1. list the machines. use what you can see: your own fleet or environment tools, the hosts in
-   ~/.ssh/config, "tailscale status". count only machines that belong to this person. ask the
-   person when you are not sure that a machine is theirs, or when you find no other machine.
+   ~/.ssh/config, "tailscale status", machines on the local network that offer ssh. count only
+   machines that belong to this person. ask the person when you are not sure that a machine is
+   theirs, or when you find no other machine.
 2. choose the machine where the person will look at the page. run step 4 there.
 3. for each other machine, find how to reach it:
    a. the build machine reaches it with ssh and no password prompt: no step here. give it to
@@ -102,6 +103,9 @@ goal: one page that counts ${year} across all the machines where this person run
       and copy the .awr file that it names to the build machine, by a path that stays on this
       person's machines (scp through a machine that both reach, or your own file transfer).
       give it to step 4 as --with <file>.
+   c. no path connects it to the build machine: leave the export file on it, do not use an
+      outside service to move the file, and report it in step 5 with the one thing the person
+      can do (for example: add the build machine's ssh key to it).
 4. on the build machine run one command, with one option for each other machine:
      ${REMOTE} --year ${year} --ssh <host> --with <file> --open
 5. tell the person: each machine that was counted, with its prompt count from the output. each

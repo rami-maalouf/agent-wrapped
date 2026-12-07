@@ -1,6 +1,6 @@
 {
   "name": "agent-wrapped",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "description": "your year with coding agents, across every harness, as cards you can share. it runs on your machine and uploads nothing.",
   "keywords": [
