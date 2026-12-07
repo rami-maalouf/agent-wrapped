@@ -45,9 +45,14 @@ const some = (n: number, one: string, many = `${one}s`) => `${int(n)} ${n === 1 
 /** below this many prompts a card about habits or hours has nothing true to say */
 const ENOUGH = 10;
 
+// a stand-in name keeps its letter on the same line
 const LETTERS = "ABCDEFGHIJKLMNOP";
 const KIND: Record<string, string> = { shell: "shell", read: "reading", edit: "editing", search: "searching", mcp: "mcp", agent: "agents", web: "web", skill: "skills", plan: "planning", other: "other" };
-const projectName = (name: string, index: number, show: boolean) => (show ? esc(name) : `Project ${LETTERS[index]}`);
+const projectName = (name: string, index: number, show: boolean) => (show ? esc(name) : `Project&nbsp;${LETTERS[index]}`);
+const MACHINE: Record<string, string> = { darwin: "Mac", linux: "Linux", win32: "PC" };
+const machineName = (m: { name: string; platform: string }, index: number, show: boolean) => (show ? esc(m.name) : `${MACHINE[m.platform] ?? "Machine"}&nbsp;${LETTERS[index]}`);
+/** the machines that did some work, largest first */
+const fleet = (w: Wrapped) => (w.machines ?? []).filter((m) => m.tokens > 0 || m.prompts > 0);
 
 function rank(rows: { name: string; value: string; share: number; color?: string }[], start = 0): string {
   const max = Math.max(...rows.map((r) => r.share), 0.0001);
@@ -218,6 +223,31 @@ export const CARDS: Card[] = [
       <div class="grow"></div>
       <div class="say s r" ${i(8)}>${w.projectCount === 1 ? "You worked in <em>one project</em>. It got all of you." : `You worked in <em>${int(w.projectCount)} projects</em>. One of them got ${pct(w.projects[0]!.share)} of you.`}</div>
       ${v.showNames ? "" : `<div class="gap s"></div><div class="note r" ${i(9)}>names are hidden. press N to show them.</div>`}`,
+  },
+  {
+    id: "machines",
+    ground: "green",
+    label: "the fleet",
+    when: (w) => fleet(w).length > 1,
+    html: (w, v) => {
+      const all = fleet(w);
+      const top = all[0]!;
+      const remote = all.filter((m) => m.prompts === 0).length;
+      return `
+      <div class="kicker r" ${i(0)}><b>the fleet</b></div>
+      <div class="gap l"></div>
+      <div class="say r" ${i(1)}>Your agents ran on</div>
+      <div class="gap s"></div>
+      <div class="mega r" data-fit="330" ${i(2)}>${count(all.length)}</div>
+      <div class="gap s"></div>
+      <div class="unit r" ${i(3)}>machines</div>
+      <div class="grow"></div>
+      ${rank(all.slice(0, 4).map((m, k) => ({ name: machineName(m, k, v.showNames), value: `${pct(m.share)} &nbsp;/&nbsp; ${short(m.prompts)} ${m.prompts === 1 ? "prompt" : "prompts"}`, share: m.share })), 4)}
+      <div class="gap"></div>
+      <div class="say s r" ${i(9)}>${top.share >= 0.995 ? "One of them did almost all of the work." : `One of them burned <em>${pct(top.share)}</em> of the tokens.`}${remote ? ` ${remote === 1 ? "One" : int(remote)} never heard you type: only agents worked there.` : ""}</div>
+      <div class="gap s"></div>
+      <div class="note r" ${i(10)}>the bars show each machine's share of the tokens.${v.showNames ? "" : " names are hidden. press N to show them."}</div>`;
+    },
   },
   {
     id: "clock",

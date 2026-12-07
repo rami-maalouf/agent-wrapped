@@ -3,11 +3,12 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { CollectResult, T3Result } from "../types.ts";
+import type { MachineInfo } from "../fleet.ts";
 import type { NameCount, Wrapped } from "../wrapped.ts";
 import { harnessOfProvider, mergeT3 } from "./merge.ts";
 import { modelInfo, vendorOfProvider } from "./models.ts";
 import { pickArchetype } from "./archetype.ts";
-import { STOPWORDS, SWEARS } from "./words.ts";
+import { BUILTIN, MAX_TYPED_WORDS, digestPrompt, digestShell } from "./digest.ts";
 
 export const HARNESS_NAMES: Record<string, string> = {
   "claude-code": "Claude Code",
@@ -19,18 +20,6 @@ export const HARNESS_NAMES: Record<string, string> = {
   opencode: "OpenCode",
   t3: "T3 Code",
 };
-
-// slash commands that drive the harness itself. they are not asks to an agent and not skills.
-const BUILTIN = new Set(
-  "remote-control branch rate-limit-options usage status resume clear compact model config help exit quit login logout mcp memory fast cost context permissions plugin plugins agents doctor init effort rewind export add-dir ide hooks bug vim terminal-setup release-notes statusline output-style todos tasks bashes upgrade privacy-settings insights stats theme new fork rename feedback copy btw voice sandbox skills workflows loop schedule approvals diff undo mention apps review-settings personality".split(" "),
-);
-const builtinCommand = (text: string) => {
-  const m = text.match(/^\/([a-z][a-z0-9-]*)(\s|$)/i);
-  return !!m && BUILTIN.has(m[1]!.toLowerCase());
-};
-
-// longer prompts are treated as pasted or agent-written text
-const MAX_TYPED_WORDS = 2000;
 
 // a session counts as active while its events are at most this far apart
 const GAP_MS = 5 * 60_000;
@@ -101,6 +90,16 @@ function activeIntervals(times: number[]): [number, number][] {
   return out;
 }
 
+/** a path on this machine -> its project name. a t3 project root keeps that project's name, so one project has one name. */
+export function projectResolver(t3: T3Result | null, home: string): (cwd: string | undefined) => string | undefined {
+  const roots = [...new Map((t3?.threads ?? []).filter((t) => t.projectRoot && t.project).map((t) => [t.projectRoot!, t.project!])).entries()].sort((a, b) => b[0].length - a[0].length);
+  return (cwd) => {
+    if (!cwd) return undefined;
+    for (const [root, name] of roots) if (cwd === root || cwd.startsWith(`${root}/`)) return name;
+    return projectOf(cwd, home) ?? undefined;
+  };
+}
+
 export interface AggregateInput {
   year: number;
   from: number;
@@ -108,6 +107,10 @@ export interface AggregateInput {
   home: string;
   results: CollectResult[];
   t3: T3Result | null;
+  /** set when the records come from more than one machine */
+  machines?: MachineInfo[];
+  /** session id -> index into machines */
+  machineOf?: Map<string, number>;
 }
 
 export function aggregate(input: AggregateInput): Wrapped {
@@ -125,13 +128,7 @@ export function aggregate(input: AggregateInput): Wrapped {
   const t3Thread = new Map((t3?.threads ?? []).map((t) => [t.id, t]));
   const t3Native = merged.threadOf;
 
-  // a folder that is a t3 project keeps that project's name, so one project has one name
-  const roots = [...new Map((t3?.threads ?? []).filter((t) => t.projectRoot && t.project).map((t) => [t.projectRoot!, t.project!])).entries()].sort((a, b) => b[0].length - a[0].length);
-  const rootProject = (cwd: string | undefined) => {
-    if (!cwd) return undefined;
-    for (const [root, name] of roots) if (cwd === root || cwd.startsWith(`${root}/`)) return name;
-    return undefined;
-  };
+  const localProject = projectResolver(t3, home);
 
   const sessionKey = (h: string, id: string) => `${h}\u0000${id}`;
   const sessionProject = new Map<string, string>();
@@ -143,6 +140,11 @@ export function aggregate(input: AggregateInput): Wrapped {
     if (!arr) sessionTimes.set(k, (arr = []));
     arr.push(ts);
   };
+
+  // per machine, when the records come from more than one
+  const machines = input.machines ?? [];
+  const mstats = machines.map(() => ({ prompts: 0, tokens: 0, toolCalls: 0, sessions: new Set<string>(), days: new Set<number>() }));
+  const mstat = (sessionId: string) => mstats[input.machineOf?.get(sessionId) ?? -1];
 
   let subagentSessions = 0;
   let nativeFromT3 = 0;
@@ -157,7 +159,7 @@ export function aggregate(input: AggregateInput): Wrapped {
         if (merged.owned.has(s.id)) nativeFromT3++;
       }
       const thread = t3Thread.get(t3Native.get(s.id) ?? "");
-      const project = thread?.project ?? rootProject(s.cwd) ?? projectOf(s.cwd, home);
+      const project = thread?.project ?? s.project ?? localProject(s.cwd);
       if (project) sessionProject.set(k, project);
     }
   }
@@ -192,7 +194,8 @@ export function aggregate(input: AggregateInput): Wrapped {
 
   for (const r of results) {
     for (const p of r.prompts) {
-      if (builtinCommand(p.text ?? "")) continue;
+      const dg = p.digest ?? digestPrompt(p.text ?? "");
+      if (dg.builtin) continue;
       prompts++;
       dataThrough = Math.max(dataThrough, p.ts);
       const d = new Date(p.ts);
@@ -209,6 +212,12 @@ export function aggregate(input: AggregateInput): Wrapped {
       hs.days.add(di);
       const k = sessionKey(p.harness, p.sessionId);
       hs.sessions.add(k);
+      const ms = mstat(p.sessionId);
+      if (ms) {
+        ms.prompts++;
+        ms.sessions.add(k);
+        ms.days.add(di);
+      }
       touch(p.harness, p.sessionId, p.ts);
       const project = sessionProject.get(k) ?? t3Thread.get(t3Native.get(p.sessionId) ?? "")?.project;
       if (project) {
@@ -226,28 +235,19 @@ export function aggregate(input: AggregateInput): Wrapped {
         latestNight = { score: mins, date: dayKey(p.ts), time: `${pad(d.getHours())}:${pad(d.getMinutes())}` };
       }
 
-      const text = p.text ?? "";
-      const tokens = text.match(/\S+/g) ?? [];
-      const wc = tokens.length;
       // a prompt this long is a paste or an agent's brief, not typing. it still counts as a
       // prompt, but it stays out of the word statistics.
+      const wc = dg.wc;
       if (wc > MAX_TYPED_WORDS) continue;
       promptWords.push(wc);
       wordsTyped += wc;
       if (!longest || wc > longest.words) longest = { words: wc, date: dayKey(p.ts) };
-      const lower = text.toLowerCase();
-      if (/\b(please|pls|plz)\b/.test(lower)) please++;
-      if (/\b(thanks|thank you|thx|ty|appreciate)\b/.test(lower)) thanks++;
-      if (text.trimEnd().endsWith("?")) questions++;
-      const letters = lower.match(/[a-z][a-z']{2,}/g) ?? [];
-      for (const w of letters) {
-        if (SWEARS.has(w)) swears++;
-        if (!STOPWORDS.has(w) && w.length <= 18) bump(wordCounts, w);
-      }
-      if (wc > 0 && wc <= 4 && text.length <= 40 && !/^[\/$@]/.test(text)) {
-        const norm = lower.replace(/[^a-z0-9' ]+/g, " ").replace(/\s+/g, " ").trim();
-        if (norm) bump(favorites, norm);
-      }
+      if (dg.please) please++;
+      if (dg.thanks) thanks++;
+      if (dg.question) questions++;
+      swears += dg.swears;
+      for (const w of dg.words) bump(wordCounts, w);
+      if (dg.favorite) bump(favorites, dg.favorite);
     }
   }
 
@@ -276,6 +276,8 @@ export function aggregate(input: AggregateInput): Wrapped {
       hs.responses++;
       hs.tokens += sum;
       hs.out += x.output ?? 0;
+      const ms = mstat(x.sessionId);
+      if (ms) ms.tokens += sum;
       if (x.model) {
         const id = modelInfo(x.model).id;
         sessionModel.set(sessionKey(x.harness, x.sessionId), id);
@@ -320,16 +322,16 @@ export function aggregate(input: AggregateInput): Wrapped {
       toolCalls++;
       touch(t.harness, t.sessionId, t.ts);
       hstat(t.harness).tools++;
+      const ms = mstat(t.sessionId);
+      if (ms) ms.toolCalls++;
       bump(byKind, t.kind);
       if (t.error) toolErrors++;
       if (t.kind === "shell") {
         shellTotal++;
-        const cmd = t.command ?? "";
-        for (const part of splitCommands(cmd)) {
-          bump(shell, part);
-        }
-        if (/\bgit\s+(-\S+\s+)*commit\b/.test(cmd)) commits++;
-        if (/\bgit\s+(-\S+\s+)*push\b/.test(cmd)) pushes++;
+        const sh = t.shell ?? digestShell(t.command ?? "");
+        for (const part of sh.programs) bump(shell, part);
+        if (sh.commit) commits++;
+        if (sh.push) pushes++;
       } else if (t.kind === "mcp") {
         if (t.mcpServer) bump(mcp, t.mcpServer.replace(/^claude_ai_/, "").replace(/_/g, " "));
       } else if (t.kind === "skill") {
@@ -628,81 +630,16 @@ export function aggregate(input: AggregateInput): Wrapped {
     },
     archetype: { id: "", name: "", line: "", reasons: [], runnerUp: null },
   };
+  if (machines.length > 1) {
+    // the share is of tokens: a machine that only runs agents has no typed prompts
+    wrapped.machines = machines
+      .map((m, k) => {
+        const st = mstats[k]!;
+        return { name: m.name, platform: m.platform, prompts: st.prompts, sessions: st.sessions.size, tokens: st.tokens, toolCalls: st.toolCalls, activeDays: st.days.size, share: tok.total ? st.tokens / tok.total : prompts ? st.prompts / prompts : 0 };
+      })
+      .sort((a, b) => b.share - a.share || b.prompts - a.prompts);
+  }
   wrapped.chaos.perHundredPrompts = prompts ? Math.round((wrapped.chaos.interrupts / prompts) * 1000) / 10 : 0;
   wrapped.archetype = pickArchetype(wrapped);
   return wrapped;
-}
-
-// the programs a shell line runs: "cd x && git status | rg foo" -> git, rg.
-// harnesses wrap commands as zsh -lc '...'; heredoc bodies and quoted text are not commands.
-const SKIP = new Set(["cd", "echo", "true", "false", "export", "set", "then", "do", "done", "fi", "if", "for", "while", "else", "elif", "sudo", "time", "env", "command", "exec", "source", "printf", "test", "local", "return", "exit", "case", "esac", "function", "in", "wait", "sleep", "unset", "read", "eval", "trap", "shift", "break", "continue", "pushd", "popd", "builtin", "nohup", "timeout", "xargs"]);
-function splitCommands(raw: string): string[] {
-  let cmd = raw.slice(0, 4000).trim();
-  for (let i = 0; i < 2; i++) {
-    const m = cmd.match(/^(?:\S*\/)?(?:zsh|bash|sh)\s+-[a-z]*c\s+(['"])([\s\S]*)\1\s*$/);
-    if (!m) break;
-    cmd = m[1] === '"' ? m[2]!.replace(/\\(["$`\\])/g, "$1") : m[2]!.replace(/'\\''/g, "'");
-  }
-  const out: string[] = [];
-  let word = "";
-  let first = true; // the next finished word is a program name
-  let quote = "";
-  let heredoc = "";
-  const take = () => {
-    if (first && word) {
-      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) {
-        word = "";
-        return; // an env assignment: the program comes next
-      }
-      const name = basename(word);
-      if (/^[a-z][a-z0-9._+-]{0,24}$/i.test(name) && !SKIP.has(name)) out.push(name);
-      if (!SKIP.has(name) || name === "echo" || name === "printf" || name === "export" || name === "cd") first = false;
-    }
-    word = "";
-  };
-  const lines = cmd.split("\n");
-  for (let li = 0; li < lines.length; li++) {
-    const line = lines[li]!;
-    if (heredoc) {
-      if (line.trim() === heredoc) heredoc = "";
-      continue;
-    }
-    let pending = "";
-    for (let i = 0; i < line.length; i++) {
-      const c = line[i]!;
-      if (quote) {
-        if (c === "\\" && quote === '"') i++;
-        else if (c === quote) quote = "";
-        continue;
-      }
-      if (c === "'" || c === '"') {
-        quote = c;
-        first = first && !word ? false : first;
-        continue;
-      }
-      if (c === "#" && !word) break;
-      if (c === "<" && line[i + 1] === "<" && line[i + 2] !== "<") {
-        const m = line.slice(i).match(/^<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?/);
-        if (m) {
-          pending = m[1]!;
-          i += m[0].length - 1;
-          continue;
-        }
-      }
-      if (c === "|" || c === ";" || c === "&" || c === "(" || c === ")" || c === "{" || c === "}" || c === "`") {
-        take();
-        if (!(c === "&" && line[i - 1] === ">") && !(c === "&" && /[0-9>]/.test(line[i + 1] ?? ""))) first = true;
-        continue;
-      }
-      if (c === " " || c === "\t") {
-        take();
-        continue;
-      }
-      word += c;
-    }
-    take();
-    if (pending) heredoc = pending;
-    if (!quote) first = true;
-  }
-  return out;
 }

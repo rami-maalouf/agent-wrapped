@@ -4,7 +4,7 @@ Your year with coding agents, across every harness, as a story of cards you can 
 
 ![five cards from the sample data](docs/preview.jpg)
 
-Agent Wrapped reads the history that each agent harness keeps on your machine, counts it, and builds one HTML file. Nothing is uploaded. The page makes no network calls.
+Agent Wrapped reads the history that each agent harness keeps on your machine, counts it, and builds one HTML file. It can count all your machines in one page. Nothing is sent to any service. The page makes no network calls.
 
 ## Run it
 
@@ -24,6 +24,33 @@ bunx github:rami-maalouf/agent-wrapped --help        # every option
 
 In the page: the arrow keys move between cards, `S` saves the card as a 1080 x 1920 image, `N` shows or hides project names, and "the numbers" explains how each number was counted.
 
+## More than one machine
+
+Your agents also run on a second Mac, a Linux box or a server? One page can count them all. Active days, streaks and parallel sessions are computed from all machines together, so they are correct, and a "fleet" card shows where the work ran.
+
+The fast way is to let an agent do it. Paste this into the agent you use:
+
+```text
+Run `bunx github:rami-maalouf/agent-wrapped fleet` and follow the steps it prints.
+```
+
+The agent finds your machines, runs the tool on each one, and builds the page on the machine you are at.
+
+You can also do it by hand. For a machine you reach with ssh, add `--ssh` once for each machine:
+
+```bash
+bunx github:rami-maalouf/agent-wrapped --ssh mini --ssh me@my-server
+```
+
+For a machine you cannot reach with ssh, run the export there, copy the file, and give it to the build:
+
+```bash
+bunx github:rami-maalouf/agent-wrapped export            # on the other machine: writes a .awr file
+bunx github:rami-maalouf/agent-wrapped --with mini.awr   # on your machine
+```
+
+Each machine needs Bun. Each machine reduces its own history before anything moves: an export holds times, counts, model names, tool names, project names, pull request links and the single words of each prompt in sorted order. It holds no prompt sentences, no command lines and no file paths. A session that two machines hold, for example in a synced folder, is counted once.
+
 ## What it reads
 
 | Harness | Store |
@@ -41,13 +68,14 @@ Every store is opened read-only. A missing store is skipped. A machine with no h
 
 ## Privacy
 
-- The tool never opens credential files, and it sends nothing to the network.
+- The tool never opens credential files, and it sends nothing to any service. With `--ssh` it uses your own ssh to read counts from your own machines, and nothing else.
+- A `.awr` export file is private. Move it only between your own machines, and delete it when the page is built.
 - `wrapped.json`, written next to the page, holds counts, model names, project names, single words and very short repeated prompts (four words or fewer). It holds no other prompt text.
 - Project names are hidden in the page until you press `N`. Check a card before you post it: the "your voice" card shows the words you type most.
 
 ## Limits
 
-- Tested on macOS only. The collectors were written against one machine's stores, so a different setup can give a wrong or empty count for a harness. Please open an issue with the harness name and what you saw.
+- Tested on macOS, and on one Linux server for Claude Code, Codex and T3 Code. The collectors were written against one person's stores, so a different setup can give a wrong or empty count for a harness. Please open an issue with the harness name and what you saw.
 - Windows is not supported.
 - A harness that deletes old history gives a smaller number than the true one. "The numbers" in the page shows the dates that each store still holds.
 - Saving a card as an image was checked in Chromium only.
@@ -63,7 +91,8 @@ bun run typecheck
 ```
 
 - `src/collect/<harness>.ts`: one collector per harness. Each returns the same normalized records (`src/types.ts`).
-- `src/aggregate/`: turns the records into `wrapped.json` (`src/wrapped.ts`). `merge.ts` holds the rules that stop T3 Code and the native stores from counting the same work twice.
+- `src/aggregate/`: turns the records into `wrapped.json` (`src/wrapped.ts`). `merge.ts` holds the rules that stop T3 Code and the native stores from counting the same work twice. `digest.ts` reduces a prompt or a shell line to the facts that are counted.
+- `src/fleet.ts`: the export file and the rules that combine several machines. To test `--ssh` with code that is not published, set `AGENT_WRAPPED_REMOTE` to the command that runs your copy on the other machine.
 - `src/site/`: the page. Cards are drawn at 1080 x 1920 and scaled to the window, so saved images are exact.
 - `src/demo.ts`: invented data for the demo.
 - `tools/shots.py`: takes pictures of every card through the page's own export (needs Playwright).

@@ -65,7 +65,8 @@ export function mergeT3(input: CollectResult[], t3: T3Result | null): Merged {
   };
 
   // prompts: t3 is the source for the sessions it started
-  const t3HasText = t3.userMessages.some((m) => typeof m.text === "string");
+  const hasText = (m: { text?: string; digest?: unknown }) => typeof m.text === "string" || !!m.digest;
+  const t3HasText = t3.userMessages.some(hasText);
   if (t3HasText) {
     for (const r of results) {
       const before = r.prompts.length;
@@ -74,8 +75,8 @@ export function mergeT3(input: CollectResult[], t3: T3Result | null): Merged {
     }
     for (const m of t3.userMessages) {
       const h = harnessOfProvider(m.provider);
-      if (!h || typeof m.text !== "string") continue;
-      bucket(h).prompts.push({ harness: h, sessionId: sessionId(m.nativeId, m.threadId), ts: m.ts, text: m.text, attachments: m.attachments });
+      if (!h || !hasText(m)) continue;
+      bucket(h).prompts.push({ harness: h, sessionId: sessionId(m.nativeId, m.threadId), ts: m.ts, text: m.text ?? "", digest: m.digest, attachments: m.attachments });
       stats.promptsFromT3++;
     }
   }
@@ -91,7 +92,7 @@ export function mergeT3(input: CollectResult[], t3: T3Result | null): Merged {
   for (const t of t3.tools ?? []) {
     const h = harnessOfProvider(t.provider);
     if (!h || !lost(t.nativeId)) continue;
-    bucket(h).tools.push({ harness: h, sessionId: sessionId(t.nativeId, t.threadId), ts: t.ts, name: t.name, kind: t.kind, command: t.command, mcpServer: t.mcpServer, skill: t.skill, filePath: t.filePath, linesAdded: t.linesAdded, linesRemoved: t.linesRemoved, error: t.error });
+    bucket(h).tools.push({ harness: h, sessionId: sessionId(t.nativeId, t.threadId), ts: t.ts, name: t.name, kind: t.kind, command: t.command, shell: t.shell, mcpServer: t.mcpServer, skill: t.skill, filePath: t.filePath, linesAdded: t.linesAdded, linesRemoved: t.linesRemoved, error: t.error });
     stats.toolsFromT3++;
   }
   for (const x of t3.interrupts ?? []) {

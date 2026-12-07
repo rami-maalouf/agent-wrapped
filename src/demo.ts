@@ -190,6 +190,11 @@ export function demoWrapped(year: number): Wrapped {
     },
     t3: { found: true, threads: 1640, humanThreads: 1120, runs: 6100, providers: [{ name: "Claude", n: 3300 }, { name: "Codex", n: 2500 }, { name: "Cursor", n: 300 }], prs: 142, scheduleRuns: 80, worktrees: 410, peakRuns: 14, sessionShare: 0.62, promptShare: 0.55 },
     chaos: { interrupts: 1204, perHundredPrompts: 8.4 },
+    machines: [
+      { name: "studio", platform: "darwin", prompts: Math.round(total * 0.74), sessions: 2150, tokens: 13_050_000_000, toolCalls: 301_000, activeDays: 301, share: 0.61 },
+      { name: "mini", platform: "darwin", prompts: Math.round(total * 0.26), sessions: 754, tokens: 5_780_000_000, toolCalls: 122_000, activeDays: 188, share: 0.27 },
+      { name: "cloud-box", platform: "linux", prompts: 0, sessions: 0, tokens: 2_570_000_000, toolCalls: 44_000, activeDays: 0, share: 0.12 },
+    ],
     archetype: { id: "", name: "", line: "", reasons: [], runnerUp: null },
   };
   w.archetype = pickArchetype(w);

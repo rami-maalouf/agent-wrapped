@@ -29,6 +29,33 @@ export interface CollectContext {
   log: (msg: string) => void;
 }
 
+/**
+ * what the aggregator counts from one prompt. an export file for another machine holds this
+ * and not the text, so no sentence leaves the machine it was typed on.
+ */
+export interface PromptDigest {
+  /** a slash command that drives the harness itself: not counted as a prompt */
+  builtin: boolean;
+  /** words in the prompt */
+  wc: number;
+  please: boolean;
+  thanks: boolean;
+  question: boolean;
+  swears: number;
+  /** the counted words, sorted, with repeats */
+  words: string[];
+  /** the whole prompt when it is four words or fewer, normalized */
+  favorite?: string;
+}
+
+/** what the aggregator counts from one shell line */
+export interface ShellDigest {
+  /** the programs the line runs, e.g. git, rg */
+  programs: string[];
+  commit: boolean;
+  push: boolean;
+}
+
 /** one conversation with an agent. a subagent run is its own session with parentId set. */
 export interface SessionRec {
   harness: Harness;
@@ -38,6 +65,8 @@ export interface SessionRec {
   endedAt: number;
   /** working directory at session start, absolute path */
   cwd?: string;
+  /** the project name, set when the record comes from another machine (the path means nothing here) */
+  project?: string;
   /** git remote url or owner/repo when the store has it */
   repo?: string;
   gitBranch?: string;
@@ -53,6 +82,8 @@ export interface PromptRec {
   ts: number;
   /** the human's text only. strip injected wrappers such as system reminders and pasted tool output markers when you can detect them */
   text: string;
+  /** set in an export file, where text is empty */
+  digest?: PromptDigest;
   /** count of images or files attached to this prompt */
   attachments?: number;
 }
@@ -99,6 +130,8 @@ export interface ToolRec {
   kind: ToolKind;
   /** shell only: the full command line */
   command?: string;
+  /** shell only: set in an export file, where command is left out */
+  shell?: ShellDigest;
   /** mcp only: the server name */
   mcpServer?: string;
   /** skill only: the skill or slash command name */
@@ -235,7 +268,7 @@ export interface T3Result {
    * messages the human typed into t3. for sessions that t3 started, these are the source of
    * prompts: native transcripts of those sessions hold t3's wrappers and may be pruned.
    */
-  userMessages: { threadId: string; ts: number; chars: number; text?: string; provider?: string; nativeId?: string; attachments?: number }[];
+  userMessages: { threadId: string; ts: number; chars: number; text?: string; digest?: PromptDigest; provider?: string; nativeId?: string; attachments?: number }[];
   /**
    * t3's own copy of model turns, tool calls and interruptions. the aggregator uses a record only
    * when the native store no longer has that session (native stores prune old transcripts).
@@ -271,6 +304,7 @@ export interface T3Tool {
   name: string;
   kind: ToolKind;
   command?: string;
+  shell?: ShellDigest;
   mcpServer?: string;
   skill?: string;
   filePath?: string;

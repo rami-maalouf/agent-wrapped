@@ -209,11 +209,14 @@ function about() {
   const d = (ts: number) => new Date(ts).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
   const esc = (t: string) => t.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
   const sources = wrapped.meta.sources
-    .map((s) => `<div class="src"><h3>${esc(s.name)} <small>${s.found ? (s.coverage ? `data from ${d(s.coverage.from)} to ${d(s.coverage.to)}` : "found") : "not found on this machine"}</small></h3>${s.notes.length ? `<ul>${s.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}</div>`)
+    .map((s) => `<div class="src"><h3>${esc(s.name)} <small>${s.found ? (s.coverage ? `data from ${d(s.coverage.from)} to ${d(s.coverage.to)}` : "found") : wrapped.machines ? "not found on any machine" : "not found on this machine"}</small></h3>${s.notes.length ? `<ul>${s.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}</div>`)
     .join("");
+  const fleet = wrapped.machines ?? [];
+  const share = (x: number) => (x > 0 && x < 0.01 ? "<1%" : `${Math.round(x * 100)}%`);
+  const machines = fleet.map((m) => `<div class="src"><h3>${esc(m.name)} <small>${m.prompts.toLocaleString("en-US")} prompts, ${share(m.share)} of the tokens</small></h3></div>`).join("");
   sheet.innerHTML = `<div class="paper"><button class="x" aria-label="close">close</button>
     <h2>The numbers</h2>
-    <p>Everything on these cards was counted on this machine, from the history files that each harness keeps. Nothing was uploaded. The page is one file and it makes no network calls.</p>
+    <p>Everything on these cards was counted on ${fleet.length > 1 ? `your ${fleet.length} machines` : "this machine"}, from the history files that each harness keeps. ${fleet.length > 1 ? "Nothing was sent to any service." : "Nothing was uploaded."} The page is one file and it makes no network calls.</p>
     <dl>
       <dt>Prompt</dt><dd>One message that the human typed. Tool results, injected context and messages between agents do not count. A prompt of more than 2,000 words counts as a prompt, but its words do not count as typed.</dd>
       <dt>Session</dt><dd>A conversation in which the human typed one prompt or more. Script runs and sessions that an agent started are not sessions here, but their tokens and tool calls are counted.</dd>
@@ -222,6 +225,7 @@ function about() {
       <dt>Agent hours</dt><dd>The live time of all sessions, added up. Clock hours count each moment once.</dd>
       <dt>Coverage</dt><dd>A harness that deletes old history gives a smaller number than the true one. The dates below show what each store still holds.</dd>
     </dl>
+    ${machines ? `<h2>Machines</h2><p>Each machine counted its own history and sent only counts, project names and single words to the machine that built this page. A session that two machines hold is counted once.</p>${machines}` : ""}
     ${sources ? `<h2>Sources</h2>${sources}` : ""}
   </div>`;
   sheet.hidden = false;

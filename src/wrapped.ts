@@ -146,6 +146,8 @@ export interface Wrapped {
     promptShare: number;
   };
   chaos: { interrupts: number; perHundredPrompts: number };
+  /** only when the page counts more than one machine. sessions are those with a prompt. share is of all tokens, 0..1 */
+  machines?: { name: string; platform: string; prompts: number; sessions: number; tokens: number; toolCalls: number; activeDays: number; share: number }[];
   archetype: {
     id: string;
     name: string;
