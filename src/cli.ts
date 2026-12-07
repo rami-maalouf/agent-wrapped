@@ -12,8 +12,10 @@ import { buildSite } from "./site/build.ts";
 import { emptyResult, type CollectResult, type Collector, type Harness, type T3Result } from "./types.ts";
 import type { Wrapped } from "./wrapped.ts";
 
-// how another machine runs this tool. the variable lets a developer test code that is not published.
-const REMOTE = process.env.AGENT_WRAPPED_REMOTE ?? "bunx github:rami-maalouf/agent-wrapped";
+// how another machine runs this tool. the version tag makes every machine run the same code as
+// this one: bunx keeps a copy of a package for some time, so a plain name can give an older copy.
+// the variable lets a developer test code that is not published.
+const REMOTE = process.env.AGENT_WRAPPED_REMOTE ?? `bunx github:rami-maalouf/agent-wrapped#v${pkg.version}`;
 
 const HELP = `agent-wrapped ${pkg.version}
 your year with coding agents, across every harness, as cards you can share.

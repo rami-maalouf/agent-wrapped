@@ -92,7 +92,7 @@ bun run typecheck
 
 - `src/collect/<harness>.ts`: one collector per harness. Each returns the same normalized records (`src/types.ts`).
 - `src/aggregate/`: turns the records into `wrapped.json` (`src/wrapped.ts`). `merge.ts` holds the rules that stop T3 Code and the native stores from counting the same work twice. `digest.ts` reduces a prompt or a shell line to the facts that are counted.
-- `src/fleet.ts`: the export file and the rules that combine several machines. To test `--ssh` with code that is not published, set `AGENT_WRAPPED_REMOTE` to the command that runs your copy on the other machine.
+- `src/fleet.ts`: the export file and the rules that combine several machines. `--ssh` runs the git tag `v<version>` on the other machine, so each release needs its tag. To test `--ssh` with code that is not published, set `AGENT_WRAPPED_REMOTE` to the command that runs your copy on the other machine.
 - `src/site/`: the page. Cards are drawn at 1080 x 1920 and scaled to the window, so saved images are exact.
 - `src/demo.ts`: invented data for the demo.
 - `tools/shots.py`: takes pictures of every card through the page's own export (needs Playwright).
