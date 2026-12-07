@@ -42,7 +42,7 @@ You can also do it by hand. For a machine you reach with ssh, add `--ssh` once f
 bunx github:rami-maalouf/agent-wrapped --ssh mini --ssh me@my-server
 ```
 
-For a machine you cannot reach with ssh, run the export there, copy the file, and give it to the build:
+For a machine you cannot reach with ssh, run the export there, copy the file (for example with Tailscale: `tailscale file cp --name mini.awr - <your machine>: < <file>`, then `tailscale file get .` on your machine), and give it to the build:
 
 ```bash
 bunx github:rami-maalouf/agent-wrapped export            # on the other machine: writes a .awr file

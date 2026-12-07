@@ -50,7 +50,8 @@ const LETTERS = "ABCDEFGHIJKLMNOP";
 const KIND: Record<string, string> = { shell: "shell", read: "reading", edit: "editing", search: "searching", mcp: "mcp", agent: "agents", web: "web", skill: "skills", plan: "planning", other: "other" };
 const projectName = (name: string, index: number, show: boolean) => (show ? esc(name) : `Project&nbsp;${LETTERS[index]}`);
 const MACHINE: Record<string, string> = { darwin: "Mac", linux: "Linux", win32: "PC" };
-const machineName = (m: { name: string; platform: string }, index: number, show: boolean) => (show ? esc(m.name) : `${MACHINE[m.platform] ?? "Machine"}&nbsp;${LETTERS[index]}`);
+// a host name such as ramis-macbook-pro stays on one line and shrinks to fit: it must not break at its hyphens
+const machineName = (m: { name: string; platform: string }, index: number, show: boolean) => (show ? esc(m.name).replace(/-/g, "&#8209;").replace(/ /g, "&nbsp;") : `${MACHINE[m.platform] ?? "Machine"}&nbsp;${LETTERS[index]}`);
 /** the machines that did some work, largest first */
 const fleet = (w: Wrapped) => (w.machines ?? []).filter((m) => m.tokens > 0 || m.prompts > 0);
 
@@ -242,7 +243,7 @@ export const CARDS: Card[] = [
       <div class="gap s"></div>
       <div class="unit r" ${i(3)}>machines</div>
       <div class="grow"></div>
-      ${rank(all.slice(0, 4).map((m, k) => ({ name: machineName(m, k, v.showNames), value: `${pct(m.share)} &nbsp;/&nbsp; ${short(m.prompts)} ${m.prompts === 1 ? "prompt" : "prompts"}`, share: m.share })), 4)}
+      ${rank(all.slice(0, 4).map((m, k) => ({ name: machineName(m, k, v.showNames), value: pct(m.share), share: m.share })), 4)}
       <div class="gap"></div>
       <div class="say s r" ${i(9)}>${top.share >= 0.995 ? "One of them did almost all of the work." : `One of them burned <em>${pct(top.share)}</em> of the tokens.`}${remote ? ` ${remote === 1 ? "One" : int(remote)} never heard you type: only agents worked there.` : ""}</div>
       <div class="gap s"></div>

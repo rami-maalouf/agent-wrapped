@@ -101,7 +101,11 @@ goal: one page that counts ${year} across all the machines where this person run
    b. only you can reach it (a cloud sandbox, a linked environment): run this on it
         ${REMOTE} export --year ${year}
       and copy the .awr file that it names to the build machine, by a path that stays on this
-      person's machines (scp through a machine that both reach, or your own file transfer).
+      person's machines: scp through a machine that both reach, your own file transfer, or
+      tailscale when both are in their tailnet. with tailscale, send it as
+        tailscale file cp --name <name>.awr - <build machine>: < <file>
+      (the mac app cannot read a file by its path) and receive it on the build machine with
+        tailscale file get <folder>
       give it to step 4 as --with <file>.
    c. no path connects it to the build machine: leave the export file on it, do not use an
       outside service to move the file, and report it in step 5 with the one thing the person
