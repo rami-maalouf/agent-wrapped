@@ -28,25 +28,33 @@ In the page: the arrow keys move between cards, `S` saves the card as a 1080 x 1
 
 Your agents also run on a second Mac, a Linux box or a server? One page can count them all. Active days, streaks and parallel sessions are computed from all machines together, so they are correct, and a "fleet" card shows where the work ran.
 
-The fast way is to let an agent do it. Paste this into the agent you use:
+```bash
+bunx github:rami-maalouf/agent-wrapped fleet
+```
+
+`fleet` does three things:
+
+1. **It finds your machines.** It reads your ssh config, asks Tailscale, and looks on the local network. It tests how each machine can be read.
+2. **It asks you.** You see the list and you mark the machines that are yours. No machine is read before you say yes.
+3. **It counts.** A machine that accepts ssh from this one is read directly. A machine that does not gets one line to run on it, and it sends its own counts back with Tailscale.
+
+The tool installs nothing and changes no setting. If Tailscale is off, it asks before it turns it on, and it turns it off again after.
+
+To let an agent do all of it, paste this into the agent you use. The agent runs the steps itself and asks you only to confirm the machine list:
 
 ```text
-Run `bunx github:rami-maalouf/agent-wrapped fleet` and follow the steps it prints.
+Run `bunx github:rami-maalouf/agent-wrapped fleet --agent` and follow the steps it prints.
 ```
 
-The agent finds your machines, runs the tool on each one, and builds the page on the machine you are at.
-
-You can also do it by hand. For a machine you reach with ssh, add `--ssh` once for each machine:
+The parts also work alone:
 
 ```bash
-bunx github:rami-maalouf/agent-wrapped --ssh mini --ssh me@my-server
-```
-
-For a machine you cannot reach with ssh, run the export there, copy the file (for example with Tailscale: `tailscale file cp --name mini.awr - <your machine>: < <file>`, then `tailscale file get .` on your machine), and give it to the build:
-
-```bash
-bunx github:rami-maalouf/agent-wrapped export            # on the other machine: writes a .awr file
-bunx github:rami-maalouf/agent-wrapped --with mini.awr   # on your machine
+bunx github:rami-maalouf/agent-wrapped discover                  # only list the machines and how each can be read
+bunx github:rami-maalouf/agent-wrapped --ssh mini --ssh me@box   # read machines over ssh
+bunx github:rami-maalouf/agent-wrapped export --send my-laptop   # on another machine: send its counts with Tailscale
+bunx github:rami-maalouf/agent-wrapped --inbox                   # take the counts that machines sent
+bunx github:rami-maalouf/agent-wrapped export                    # no ssh, no Tailscale: write a .awr file to move by hand
+bunx github:rami-maalouf/agent-wrapped --with mini.awr           # count that file
 ```
 
 Each machine needs Bun. Each machine reduces its own history before anything moves: an export holds times, counts, model names, tool names, project names, pull request links and the single words of each prompt in sorted order. It holds no prompt sentences, no command lines and no file paths. A session that two machines hold, for example in a synced folder, is counted once.
@@ -68,7 +76,8 @@ Every store is opened read-only. A missing store is skipped. A machine with no h
 
 ## Privacy
 
-- The tool never opens credential files, and it sends nothing to any service. With `--ssh` it uses your own ssh to read counts from your own machines, and nothing else.
+- The tool never opens credential files, and it sends nothing to any service. With `--ssh` and `--send` it uses your own ssh or your own tailnet to move counts between your own machines, and nothing else.
+- `discover` and `fleet` read `~/.ssh/config` for host names, and they try a connection to each machine they find. They read nothing on a machine before you confirm it.
 - A `.awr` export file is private. Move it only between your own machines, and delete it when the page is built.
 - `wrapped.json`, written next to the page, holds counts, model names, project names, single words and very short repeated prompts (four words or fewer). It holds no other prompt text.
 - Project names are hidden in the page until you press `N`. Check a card before you post it: the "your voice" card shows the words you type most.
@@ -92,6 +101,7 @@ bun run typecheck
 
 - `src/collect/<harness>.ts`: one collector per harness. Each returns the same normalized records (`src/types.ts`).
 - `src/aggregate/`: turns the records into `wrapped.json` (`src/wrapped.ts`). `merge.ts` holds the rules that stop T3 Code and the native stores from counting the same work twice. `digest.ts` reduces a prompt or a shell line to the facts that are counted.
+- `src/discover.ts`: finds the other machines and tests how each can be read.
 - `src/fleet.ts`: the export file and the rules that combine several machines. `--ssh` runs the git tag `v<version>` on the other machine, so each release needs its tag. To test `--ssh` with code that is not published, set `AGENT_WRAPPED_REMOTE` to the command that runs your copy on the other machine.
 - `src/site/`: the page. Cards are drawn at 1080 x 1920 and scaled to the window, so saved images are exact.
 - `src/demo.ts`: invented data for the demo.

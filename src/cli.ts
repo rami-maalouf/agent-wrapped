@@ -1,12 +1,14 @@
 #!/usr/bin/env bun
 // agent-wrapped: reads every agent harness on this machine and builds one page.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join, resolve } from "node:path";
+import { createInterface } from "node:readline/promises";
 import pkg from "../package.json";
 import { aggregate } from "./aggregate/index.ts";
 import { yearWindow } from "./collect/util.ts";
 import { demoWrapped } from "./demo.ts";
+import { discover, tailscaleBin, type Discovery, type Found } from "./discover.ts";
 import { combine, decodeBundle, encodeBundle, frameBundle, makeBundle, type Bundle } from "./fleet.ts";
 import { buildSite } from "./site/build.ts";
 import { emptyResult, type CollectResult, type Collector, type Harness, type T3Result } from "./types.ts";
@@ -22,8 +24,9 @@ your year with coding agents, across every harness, as cards you can share.
 everything is counted on your own machines. nothing is sent to any service.
 
 usage: agent-wrapped [options]          build the page from this machine
+       agent-wrapped fleet              find your other machines, ask which ones to count, and build one page
+       agent-wrapped discover           only list the other machines and how each one can be counted
        agent-wrapped export [options]   write this machine's counts to a file, for a page built on another machine
-       agent-wrapped fleet              print the steps for an agent that must count all your machines
 
   --year <year>   the calendar year to count (default: this year)
   --out <folder>  where to write index.html and wrapped.json (default: ./agent-wrapped-<year>)
@@ -36,10 +39,16 @@ usage: agent-wrapped [options]          build the page from this machine
 more than one machine:
   --ssh <host>    also count the machine at this ssh host. it needs bun. use the option once for each machine
   --with <file>   also count a file that "agent-wrapped export" wrote on another machine. use it once for each file
+  --inbox         also count the files that other machines sent to this one with "export --send"
+
+fleet and discover:
+  --agent         fleet: print the steps for an agent and ask nothing (the default when no person is at the terminal)
+  --json          discover: print the list as json
 
 export:
   --name <name>   the name of this machine in the page (default: its host name)
   --out <file>    where to write the file (default: ./agent-wrapped-<year>-<name>.awr). "-" writes it to stdout
+  --send <name>   send the counts to that machine of your tailnet with tailscale, and write no file
 `;
 
 const log = (msg: string) => process.stderr.write(`${msg}\n`);
@@ -59,10 +68,10 @@ if (argv.includes("--version") || argv.includes("-v")) {
   process.exit(0);
 }
 const command = argv[0] && !argv[0].startsWith("-") ? argv.shift()! : "build";
-if (!["build", "export", "fleet"].includes(command)) fail(`unknown command: ${command}`);
+if (!["build", "export", "fleet", "discover"].includes(command)) fail(`unknown command: ${command}`);
 
-const VALUES = ["year", "out", "with", "ssh", "name", "from", "to"];
-const FLAGS = ["demo", "open", "no-open"];
+const VALUES = ["year", "out", "with", "ssh", "name", "from", "to", "send"];
+const FLAGS = ["demo", "open", "no-open", "inbox", "agent", "json"];
 const values = new Map<string, string[]>();
 const flags = new Set<string>();
 for (let i = 0; i < argv.length; i++) {
@@ -85,38 +94,71 @@ const window = { from: Number(opt("from", String(yearWindow(year).from))), to: N
 if (!(window.from < window.to)) fail("--from and --to need times in unix milliseconds");
 const machine = { name: (opt("name", "") || hostname().replace(/\.(local|lan|home)$/i, "") || "this machine").slice(0, 40), platform: process.platform as string };
 
-if (command === "fleet") {
+// --- finding the other machines -------------------------------------------------------
+// the one line that makes a machine send its own counts here
+const sendLine = (f: Found, d: Discovery) => `${REMOTE} export --year ${year} --name ${f.name.replace(/[^A-Za-z0-9._-]+/g, "-")}${d.self.tailscale ? ` --send ${d.self.tailscale}` : ""}`;
+
+function describe(d: Discovery): string {
+  const lines: string[] = [`this machine: ${d.self.name}`, ""];
+  if (!d.machines.length) lines.push("found no other machine. looked in the ssh config, in tailscale and on the local network.");
+  const width = Math.max(0, ...d.machines.map((m) => m.name.length));
+  const row = (m: Found) => `  ${m.name.padEnd(width)}  ${m.why}${m.mine ? "" : " (the tailnet lists it under another user or a tag)"}  [${m.sources.join(", ")}]`;
+  const group = (method: Found["method"], title: string, each: (m: Found) => string[]) => {
+    const list = d.machines.filter((m) => m.method === method);
+    if (!list.length) return;
+    lines.push(title);
+    for (const m of list) lines.push(row(m), ...each(m).map((l) => `      ${l}`));
+    lines.push("");
+  };
+  group("ssh", "can be counted from here now:", (m) => [`add to the build:  --ssh ${m.ssh}`]);
+  group("send", "can send its counts, when this one line runs on it:", (m) => [sendLine(m, d), d.self.tailscale ? "then add to the build:  --inbox" : "then move the .awr file here and add to the build:  --with <file>"]);
+  group("none", "not possible now:", () => []);
+  for (const n of d.notes) lines.push(`note: ${n}`);
+  if (d.machines.length) lines.push("ask the person which of these machines are theirs before you read one.");
+  return lines.join("\n");
+}
+
+if (command === "discover") {
+  const d = await discover(homedir());
+  if (flag("json")) {
+    process.stdout.write(`${JSON.stringify({ ...d, machines: d.machines.map((m) => ({ ...m, run: m.method === "send" ? sendLine(m, d) : undefined, then: m.method === "ssh" ? `--ssh ${m.ssh}` : m.method === "send" ? (d.self.tailscale ? "--inbox" : "--with <file>") : undefined })) }, null, 2)}\n`);
+  } else process.stdout.write(`${describe(d)}\n`);
+  process.exit(0);
+}
+
+const person = !!process.stdin.isTTY && !!process.stdout.isTTY && !flag("agent");
+if (command === "fleet" && !person) {
   process.stdout.write(`agent wrapped: steps for an agent that counts every machine of one person
 
 goal: one page that counts ${year} across all the machines where this person runs coding agents.
+do every step yourself. ask the person only where a step says ASK.
 
-1. list the machines. use what you can see: your own fleet or environment tools, the hosts in
-   ~/.ssh/config, "tailscale status", machines on the local network that offer ssh. count only
-   machines that belong to this person. ask the person when you are not sure that a machine is
-   theirs, or when you find no other machine.
-2. choose the machine where the person will look at the page. run step 4 there.
-3. for each other machine, find how to reach it:
-   a. the build machine reaches it with ssh and no password prompt: no step here. give it to
-      step 4 as --ssh <host>.
-   b. only you can reach it (a cloud sandbox, a linked environment): run this on it
-        ${REMOTE} export --year ${year}
-      and copy the .awr file that it names to the build machine, by a path that stays on this
-      person's machines: scp through a machine that both reach, your own file transfer, or
-      tailscale when both are in their tailnet. with tailscale, send it as
-        tailscale file cp --name <name>.awr - <build machine>: < <file>
-      (the mac app cannot read a file by its path) and receive it on the build machine with
-        tailscale file get <folder>
-      give it to step 4 as --with <file>.
-   c. no path connects it to the build machine: leave the export file on it, do not use an
-      outside service to move the file, and report it in step 5 with the one thing the person
-      can do (for example: add the build machine's ssh key to it).
-4. on the build machine run one command, with one option for each other machine:
-     ${REMOTE} --year ${year} --ssh <host> --with <file> --open
+1. find the machines. on the machine where the person will look at the page (the build
+   machine), run
+     ${REMOTE} discover --json
+   it reads the ssh config, tailscale and the local network, and it tests each machine. add the
+   machines that only you can see: linked environments, cloud sandboxes, your own fleet tools.
+2. ASK: show the person the full list, with how each machine would be read, and ask which
+   machines are theirs and must be counted. read no machine before they answer.
+3. for each machine they confirmed, use its "method" from step 1:
+   - ssh: no step here. step 4 takes its "then" value.
+   - send: its "run" value is one line that must run on that machine. run it there yourself with
+     any access you have (a linked environment, a remote session). only when you have no access,
+     ASK the person to run that one line on it.
+   - none: read its "why". do what is possible with no change to the person's setup, and
+     report the rest in step 5.
+   a machine that step 1 did not list (a sandbox): run "${REMOTE} export --year ${year}"
+   on it, bring the .awr file to the build machine by a path that stays on the person's
+   machines, and give it to step 4 as --with <file>.
+4. on the build machine run one command, with the "then" value of each machine:
+     ${REMOTE} --year ${year} --ssh <host> --inbox --with <file> --open
 5. tell the person: each machine that was counted, with its prompt count from the output. each
-   machine that was not counted, and why. the path of index.html.
+   machine that was not counted, and the one thing that would fix it. the path of index.html.
 
 rules:
-- each machine needs bun (https://bun.sh). when it is missing, ask before you install it.
+- ASK before you install something (bun, an ssh key), start tailscale or a vpn, or use a
+  password. these change the person's setup. when you started tailscale, stop it again at the
+  end. everything else, do yourself.
 - the tool only reads. do not change, move or delete any agent history.
 - a .awr file holds counts, project names and single words, and no prompt text. it is still
   private: move it only between this person's machines, and delete each copy when the page is built.
@@ -172,10 +214,28 @@ async function collectLocal(): Promise<{ results: CollectResult[]; t3: T3Result 
 const localBundle = async (): Promise<Bundle> => makeBundle({ ...(await collectLocal()), home: homedir(), machine, tool: pkg.version, year, ...window });
 
 if (command === "export") {
-  if (flag("demo") || values.has("ssh") || values.has("with")) fail("export takes only --year, --name and --out");
+  if (flag("demo") || flag("inbox") || values.has("ssh") || values.has("with")) fail("export takes only --year, --name, --out and --send");
+  const target = opt("send", "");
+  if (target && !/^[A-Za-z0-9][A-Za-z0-9.-]*$/.test(target)) fail(`--send needs the tailscale name of a machine such as my-laptop, not "${target}"`);
+  const bin = target ? tailscaleBin() : null;
+  if (target && !bin) {
+    log("--send uses tailscale, and tailscale is not installed on this machine.");
+    process.exit(1);
+  }
   const bundle = await localBundle();
-  const out = opt("out", `agent-wrapped-${year}-${machine.name.replace(/[^A-Za-z0-9._-]+/g, "-")}.awr`);
-  if (out === "-") {
+  const fileName = `agent-wrapped-${year}-${machine.name.replace(/[^A-Za-z0-9._-]+/g, "-")}.awr`;
+  const out = opt("out", fileName);
+  if (target) {
+    // the bytes go in on stdin: the tailscale app on a mac cannot read a file by its path
+    const proc = Bun.spawn([bin!, "file", "cp", "--name", fileName, "-", `${target}:`], { stdin: encodeBundle(bundle), stdout: "pipe", stderr: "pipe" });
+    const [err, code] = await Promise.all([new Response(proc.stderr).text(), proc.exited]);
+    if (code !== 0) {
+      log(`\ncould not send to ${target}: ${err.trim().split("\n").at(-1) || `tailscale ended with code ${code}`}`);
+      process.exit(1);
+    }
+    log(`\nsent the counts of "${machine.name}" to ${target} with tailscale. no file was written here.`);
+    log(`on ${target}: agent-wrapped --year ${year} --inbox`);
+  } else if (out === "-") {
     process.stdout.write(frameBundle(bundle));
   } else {
     const file = resolve(out);
@@ -222,8 +282,27 @@ function fromFile(path: string): Remote {
   }
 }
 
-async function collectAll(): Promise<{ wrapped: Wrapped; missed: Remote[] }> {
-  const hosts = values.get("ssh") ?? [];
+// tailscale keeps the files that other machines sent until this machine takes them. it gives all
+// waiting files, so they go to their own folder and only the export files are used.
+async function takeInbox(dir: string): Promise<Remote[]> {
+  const bin = tailscaleBin();
+  if (!bin) return [{ label: "--inbox", error: "tailscale is not installed on this machine" }];
+  mkdirSync(dir, { recursive: true });
+  const proc = Bun.spawn([bin, "file", "get", "--conflict=rename", dir], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const [err, code] = await Promise.all([new Response(proc.stderr).text(), proc.exited]);
+  const got = readdirSync(dir);
+  const files = got.filter((f) => f.endsWith(".awr"));
+  const out = files.map((f) => fromFile(join(dir, f)));
+  // the counts are in memory now: no copy of an export stays on disk
+  for (const f of files) rmSync(join(dir, f));
+  if (got.length === files.length) rmSync(dir, { recursive: true, force: true });
+  else log(`tailscale also gave ${got.length - files.length} other waiting ${got.length - files.length === 1 ? "file" : "files"}: see ${dir}`);
+  if (code !== 0 && !files.length) return [{ label: "--inbox", error: err.trim().split("\n").at(-1) || "tailscale gave no file" }];
+  if (!files.length) return [{ label: "--inbox", error: "no machine has sent its counts yet" }];
+  return out;
+}
+
+async function collectAll(hosts: string[], files: string[], inbox: string | null): Promise<{ wrapped: Wrapped; missed: Remote[] }> {
   // a host that starts with "-" would be read by ssh as an option
   for (const h of hosts) if (!/^[A-Za-z0-9_][A-Za-z0-9._@:-]*$/.test(h)) fail(`--ssh needs a host name such as mini or me@10.0.0.5, not "${h}"`);
   // the other machines work while this one reads its own stores
@@ -231,7 +310,7 @@ async function collectAll(): Promise<{ wrapped: Wrapped; missed: Remote[] }> {
   if (hosts.length) log(`asked ${hosts.length === 1 ? hosts[0] : `${hosts.length} machines`} over ssh. reading this machine:`);
   const bundles = [await localBundle()];
   const missed: Remote[] = [];
-  for (const r of [...(values.get("with") ?? []).map(fromFile), ...(await Promise.all(pending))]) {
+  for (const r of [...files.map(fromFile), ...(inbox ? await takeInbox(inbox) : []), ...(await Promise.all(pending))]) {
     if (r.bundle && r.bundle.year !== year) r.error = `it holds ${r.bundle.year}: export it again with --year ${year}`;
     if (r.error || !r.bundle) missed.push(r);
     else bundles.push(r.bundle);
@@ -241,9 +320,74 @@ async function collectAll(): Promise<{ wrapped: Wrapped; missed: Remote[] }> {
   return { wrapped, missed };
 }
 
-if (flag("demo") && (values.has("ssh") || values.has("with"))) fail("--demo uses invented data: it takes no --ssh and no --with");
+if (flag("demo") && (values.has("ssh") || values.has("with") || flag("inbox") || command === "fleet")) fail("--demo uses invented data: it takes no other machine");
 const outDir = resolve(opt("out", `agent-wrapped-${year}${flag("demo") ? "-demo" : ""}`));
-const { wrapped, missed } = flag("demo") ? { wrapped: demoWrapped(year), missed: [] as Remote[] } : await collectAll();
+const plan = { hosts: values.get("ssh") ?? [], files: values.get("with") ?? [], inbox: flag("inbox") };
+
+// --- fleet, with a person at the terminal: find, confirm, then count ---------------------
+let tailscaleStarted = false;
+if (command === "fleet") {
+  const ask = createInterface({ input: process.stdin, output: process.stderr });
+  log("looking for your other machines (ssh config, tailscale, local network)...\n");
+  let d = await discover(homedir());
+  // tailscale that is off stays off, unless the person says yes. it goes off again at the end.
+  if (d.tailscale === "stopped") {
+    const yes = (await ask.question("tailscale is installed but it is off. turn it on for this run, and off again after? y = yes, enter = no: ")).trim().toLowerCase();
+    if (yes === "y" || yes === "yes") {
+      const up = Bun.spawnSync([tailscaleBin()!, "up"], { stdout: "ignore", stderr: "pipe" });
+      if (up.exitCode === 0) {
+        tailscaleStarted = true;
+        await Bun.sleep(2500);
+        d = await discover(homedir());
+      } else log(`could not turn tailscale on: ${up.stderr.toString().trim().split("\n").at(-1)}`);
+    }
+    log("");
+  } else for (const n of d.notes) log(`note: ${n}`);
+  if (!d.machines.length) {
+    log("found no other machine. to add one by hand, see --ssh and --with in --help.");
+    log("building the page from this machine.\n");
+  } else {
+    const usable = (m: Found) => m.method !== "none";
+    // marked from the start: machines that can be counted, are yours, and have agent history
+    const marked = new Set(d.machines.filter((m) => usable(m) && m.mine && m.stores !== 0).map((m) => m.name));
+    const width = Math.max(...d.machines.map((m) => m.name.length));
+    for (;;) {
+      d.machines.forEach((m, k) => log(`  ${String(k + 1).padStart(2)} ${usable(m) ? (marked.has(m.name) ? "[x]" : "[ ]") : " - "} ${m.name.padEnd(width)}  ${m.why}${m.mine ? "" : " (another user or a tag in the tailnet)"}`));
+      const answer = (await ask.question("\ncount the machines marked [x]? enter = yes. a number changes a mark (for example: 2 3). q = stop: ")).trim().toLowerCase();
+      if (answer === "q") process.exit(0);
+      if (!answer || answer === "y" || answer === "yes") break;
+      for (const part of answer.split(/[\s,]+/)) {
+        const m = d.machines[Number(part) - 1];
+        if (!m || !usable(m)) continue;
+        if (marked.has(m.name)) marked.delete(m.name);
+        else marked.add(m.name);
+      }
+      log("");
+    }
+    const chosen = d.machines.filter((m) => marked.has(m.name));
+    plan.hosts.push(...chosen.filter((m) => m.method === "ssh").map((m) => m.ssh!));
+    const senders = chosen.filter((m) => m.method === "send");
+    if (senders.length) {
+      log(`\n${senders.length === 1 ? "one machine" : `${senders.length} machines`} cannot be read from here. run one line on ${senders.length === 1 ? "it" : "each"}:`);
+      for (const m of senders) log(`\n  on ${m.name}:\n    ${sendLine(m, d)}`);
+      if (d.self.tailscale) {
+        await ask.question("\npress enter when that is done (or now, to build without them): ");
+        plan.inbox = true;
+      } else {
+        const typed = (await ask.question("\nmove each .awr file to this machine, then type the paths with spaces between them (enter = build without them): ")).trim();
+        if (typed) plan.files.push(...typed.split(/\s+/));
+      }
+    }
+    log("");
+  }
+  ask.close();
+}
+
+const { wrapped, missed } = flag("demo") ? { wrapped: demoWrapped(year), missed: [] as Remote[] } : await collectAll(plan.hosts, plan.files, plan.inbox ? join(outDir, "received") : null);
+if (tailscaleStarted) {
+  Bun.spawnSync([tailscaleBin()!, "down"], { stdout: "ignore", stderr: "ignore" });
+  log("tailscale is off again.");
+}
 mkdirSync(outDir, { recursive: true });
 writeFileSync(join(outDir, "wrapped.json"), JSON.stringify(wrapped));
 const html = await buildSite(wrapped);
