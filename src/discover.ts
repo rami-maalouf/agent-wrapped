@@ -67,6 +67,19 @@ async function run(cmd: string[], ms: number): Promise<{ out: string; err: strin
 // code hosts have ssh entries too, and they are not machines of this person
 const NOT_A_MACHINE = /(^|\.)(github|gitlab|bitbucket|codeberg|sr\.ht|azure|visualstudio|amazonaws-codecommit|heroku)\b|^git[.-]/i;
 
+/**
+ * the name of this machine. on a mac the network can change what hostname() says
+ * (it can read "Mac"), so the name the person gave the machine is used there.
+ */
+export function localName(): string {
+  if (process.platform === "darwin") {
+    const r = Bun.spawnSync(["scutil", "--get", "LocalHostName"], { stdout: "pipe", stderr: "ignore" });
+    const name = r.exitCode === 0 ? r.stdout.toString().trim() : "";
+    if (name) return name;
+  }
+  return hostname().replace(/\.(local|lan|home)$/i, "");
+}
+
 export function sshConfigHosts(home: string): { alias: string; hostName?: string }[] {
   const file = join(home, ".ssh", "config");
   if (!existsSync(file)) return [];
@@ -167,8 +180,8 @@ async function trySsh(address: string, trustNew: boolean): Promise<{ ok: boolean
 export async function discover(home: string): Promise<Discovery> {
   const [net, lan] = await Promise.all([tailnet(), localNetwork()]);
   const notes: string[] = [];
-  const selfKeys = new Set([norm(hostname()), norm(net.self ?? "")].filter(Boolean));
-  const self = { name: hostname().replace(/\.(local|lan|home)$/i, ""), tailscale: net.state === "running" ? net.self : undefined };
+  const selfKeys = new Set([norm(hostname()), norm(localName()), norm(net.self ?? "")].filter(Boolean));
+  const self = { name: localName(), tailscale: net.state === "running" ? net.self : undefined };
 
   const byKey = new Map<string, Found>();
   const add = (key: string, name: string, source: Source): Found | null => {

@@ -1,14 +1,14 @@
 #!/usr/bin/env bun
 // agent-wrapped: reads every agent harness on this machine and builds one page.
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, hostname } from "node:os";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import pkg from "../package.json";
 import { aggregate } from "./aggregate/index.ts";
 import { yearWindow } from "./collect/util.ts";
 import { demoWrapped } from "./demo.ts";
-import { discover, tailscaleBin, type Discovery, type Found } from "./discover.ts";
+import { discover, localName, tailscaleBin, type Discovery, type Found } from "./discover.ts";
 import { combine, decodeBundle, encodeBundle, frameBundle, makeBundle, type Bundle } from "./fleet.ts";
 import { buildSite } from "./site/build.ts";
 import { emptyResult, type CollectResult, type Collector, type Harness, type T3Result } from "./types.ts";
@@ -92,7 +92,7 @@ if (!Number.isInteger(year) || year < 2000 || year > 2100) fail(`--year needs a 
 // window as numbers, so a machine in another time zone counts the same hours.
 const window = { from: Number(opt("from", String(yearWindow(year).from))), to: Number(opt("to", String(yearWindow(year).to))) };
 if (!(window.from < window.to)) fail("--from and --to need times in unix milliseconds");
-const machine = { name: (opt("name", "") || hostname().replace(/\.(local|lan|home)$/i, "") || "this machine").slice(0, 40), platform: process.platform as string };
+const machine = { name: (opt("name", "") || localName() || "this machine").slice(0, 40), platform: process.platform as string };
 
 // --- finding the other machines -------------------------------------------------------
 // the one line that makes a machine send its own counts here
