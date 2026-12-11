@@ -1,3 +1,4 @@
+import type { LabData } from "./aggregate/lab.ts";
 // the shape of wrapped.json: everything the site needs, and nothing raw.
 // no prompt text leaves the aggregator, except single words and very short repeated prompts.
 
@@ -34,6 +35,8 @@ export interface ModelStat {
 }
 
 export interface Wrapped {
+  /** the metrics that the cards draw from. see aggregate/lab.ts */
+  lab?: LabData;
   meta: {
     year: number;
     generatedAt: number;

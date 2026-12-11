@@ -3,11 +3,10 @@
 import { join } from "node:path";
 import type { Wrapped } from "../wrapped.ts";
 
-const FONTS: { family: string; file: string; weight: string; style: string }[] = [
-  { family: "Big Shoulders", file: "@fontsource-variable/big-shoulders-display/files/big-shoulders-display-latin-wght-normal.woff2", weight: "100 900", style: "normal" },
-  { family: "Fraunces", file: "@fontsource-variable/fraunces/files/fraunces-latin-wght-italic.woff2", weight: "100 900", style: "italic" },
-  { family: "DM Mono", file: "@fontsource/dm-mono/files/dm-mono-latin-400-normal.woff2", weight: "400", style: "normal" },
-  { family: "DM Mono", file: "@fontsource/dm-mono/files/dm-mono-latin-500-normal.woff2", weight: "500", style: "normal" },
+// variable fonts with a width axis: the cards use condensed and normal widths of both
+const FONTS: { family: string; file: string; weight: string; stretch: string }[] = [
+  { family: "Saira", file: "@fontsource-variable/saira/files/saira-latin-wdth-normal.woff2", weight: "100 900", stretch: "50% 125%" },
+  { family: "Martian Mono", file: "@fontsource-variable/martian-mono/files/martian-mono-latin-wdth-normal.woff2", weight: "100 800", stretch: "75% 112.5%" },
 ];
 
 export async function buildSite(wrapped: Wrapped): Promise<string> {
@@ -22,7 +21,7 @@ export async function buildSite(wrapped: Wrapped): Promise<string> {
     // resolve from this file, so the fonts are found in a clone and in an installed package alike
     const bytes = await Bun.file(Bun.resolveSync(f.file, dir)).arrayBuffer();
     const b64 = Buffer.from(bytes).toString("base64");
-    faces += `@font-face{font-family:"${f.family}";font-style:${f.style};font-weight:${f.weight};font-display:block;src:url(data:font/woff2;base64,${b64}) format("woff2")}\n`;
+    faces += `@font-face{font-family:"${f.family}";font-style:normal;font-weight:${f.weight};font-stretch:${f.stretch};font-display:block;src:url(data:font/woff2;base64,${b64}) format("woff2")}\n`;
   }
 
   const data = JSON.stringify(wrapped).replace(/</g, "\\u003c");

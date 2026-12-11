@@ -1,5 +1,10 @@
 // invented data for the public demo and for design work. no real person behind it.
-import { pickArchetype } from "./aggregate/archetype.ts";
+// it makes records of the kind the collectors return, and counts them with the same code as
+// real history, so the demo page always shows every card the way a real page does.
+import { aggregate } from "./aggregate/index.ts";
+import { labData } from "./aggregate/lab.ts";
+import { yearWindow } from "./collect/util.ts";
+import { emptyResult, type CollectResult, type Harness, type PromptDigest, type ToolKind, type ToolRec } from "./types.ts";
 import type { Wrapped } from "./wrapped.ts";
 
 // a small seeded random so the demo looks the same on every build
@@ -13,190 +18,171 @@ function rng(seed: number) {
   };
 }
 
-export function demoWrapped(year: number): Wrapped {
+const DAY = 86_400_000;
+const HARNESSES: Harness[] = ["claude-code", "codex", "cursor", "antigravity"];
+const PROJECTS = ["storefront", "ledger-api", "field-notes", "dotfiles", "trail-map", "lighthouse", "pantry", "weekend-synth", "postcard", "tide-table", "paper-kite", "night-bus"];
+const COMMON = "fix test build screenshot agent design again actually simpler ship review button video plan deploy broken layout faster commit clean retry pixel merge screen error version list project".split(" ");
+// the words of one month: what the work was about
+const THEMES = ["cart checkout price", "invoice ledger export", "notes search sync", "theme font color", "map trail offline", "beacon alert signal", "recipe pantry barcode", "synth chord tempo", "stamp postcard photo", "tide harbor chart", "kite wind string", "route night ticket"].map((t) => t.split(" "));
+const SHORT = ["continue", "yes", "ship it", "try again", "go ahead", "looks good", "run the tests", "why"];
+const SHELL = "git rg sed bun ls cat jq gh python curl sqlite3 make".split(" ");
+const KINDS: [ToolKind, number, string][] = [
+  ["shell", 0.45, "Bash"],
+  ["read", 0.22, "Read"],
+  ["edit", 0.14, "Edit"],
+  ["search", 0.09, "Grep"],
+  ["mcp", 0.05, "mcp"],
+  ["web", 0.02, "WebSearch"],
+  ["plan", 0.02, "TodoWrite"],
+  ["skill", 0.01, "Skill"],
+];
+const MCP = ["github", "figma", "linear", "slack"];
+const SKILLS = ["code-review", "frontend-design", "release-notes"];
+const CHILD_TYPES = ["Explore", "general-purpose", "worker"];
+
+export function demoWrapped(year: number, through = 338): Wrapped {
   const rand = rng(7);
-  const yearStart = new Date(year, 0, 1).getTime();
-  const days = 365;
-  const through = 338;
-  const order = ["claude-code", "codex", "cursor", "antigravity"];
-  const prompts: number[] = [];
-  const topHarness: (string | null)[] = [];
-  for (let i = 0; i < days; i++) {
-    if (i > through) {
-      prompts.push(0);
-      topHarness.push(null);
-      continue;
+  const { from, to } = yearWindow(year);
+  const pick = <T>(list: T[]) => list[Math.floor(rand() * list.length)]!;
+  // the first entries of a list come up most
+  const zipf = <T>(list: T[]) => list[Math.min(list.length - 1, Math.floor(-Math.log(1 - rand() * 0.98) * (list.length / 4)))]!;
+  const results = new Map<Harness, CollectResult>(HARNESSES.map((h) => [h, { ...emptyResult(h), found: true }]));
+  const machines = [
+    { name: "studio", platform: "darwin" },
+    { name: "mini", platform: "darwin" },
+    { name: "cloud-box", platform: "linux" },
+  ];
+  const machineOf = new Map<string, number>();
+  let ids = 0;
+
+  const modelOf = (h: Harness, day: number) => {
+    if (h === "claude-code") return day < 120 ? "claude-sonnet-5-5" : day < 250 ? "claude-fable-5" : "claude-opus-5-5";
+    if (h === "codex") return day < 170 ? "gpt-5.6-sol" : day < 285 ? "gpt-6-astra" : "gpt-6.1-sol";
+    return h === "cursor" ? "composer-2" : "gemini-4-pro";
+  };
+  const otherLab = (h: Harness, day: number) => modelOf(h === "claude-code" ? "codex" : "claude-code", day);
+
+  function digest(day: number): PromptDigest {
+    const month = new Date(from + day * DAY).getMonth();
+    if (rand() < 0.16) {
+      const favorite = zipf(SHORT);
+      return { builtin: false, wc: favorite.split(" ").length, please: false, thanks: false, question: favorite === "why", swears: 0, words: [], favorite };
     }
-    const weekday = (new Date(yearStart + i * 86_400_000).getDay() + 6) % 7;
-    const ramp = 0.35 + (i / days) * 1.3;
-    const base = (weekday >= 5 ? 14 : 44) * ramp;
-    const off = rand() < 0.07;
-    const spike = rand() < 0.04 ? 3.2 : 1;
-    const n = off ? 0 : Math.round(base * (0.4 + rand() * 1.2) * spike);
-    prompts.push(n);
-    const era = i < 70 ? [0.2, 0.2, 0.6, 0] : i < 190 ? [0.55, 0.25, 0.15, 0.05] : [0.5, 0.42, 0.03, 0.05];
-    let r = rand();
-    let pick = 0;
-    while (pick < 3 && r > era[pick]!) r -= era[pick++]!;
-    topHarness.push(n ? order[pick]! : null);
+    // prompts get shorter through the year
+    const mean = 82 - 44 * (day / through);
+    const wc = Math.max(5, Math.round(-Math.log(1 - rand() * 0.995) * mean * 0.8 + 4));
+    const words: string[] = [];
+    for (let k = 0; k < Math.min(16, Math.ceil(wc / 4)); k++) words.push(rand() < 0.45 ? pick(THEMES[month]!) : zipf(COMMON));
+    return { builtin: false, wc, please: rand() < 0.15, thanks: rand() < 0.02, question: rand() < 0.2, swears: rand() < 0.012 ? 1 : 0, words: words.sort() };
   }
-  const total = prompts.reduce((a, b) => a + b, 0);
+
+  function tool(h: Harness, sessionId: string, ts: number): ToolRec {
+    let r = rand();
+    let kind = KINDS[0]!;
+    for (const k of KINDS) {
+      if (r < k[1]) {
+        kind = k;
+        break;
+      }
+      r -= k[1];
+    }
+    const t: ToolRec = { harness: h, sessionId, ts, name: kind[2], kind: kind[0], error: rand() < 0.02 };
+    if (t.kind === "shell") {
+      const program = zipf(SHELL);
+      t.shell = { programs: [program], commit: program === "git" && rand() < 0.12, push: program === "git" && rand() < 0.04 };
+    } else if (t.kind === "edit") {
+      t.filePath = `f${Math.floor(rand() * 2400)}`;
+      t.linesAdded = 1 + Math.floor(rand() * 60);
+      t.linesRemoved = Math.floor(rand() * 26);
+    } else if (t.kind === "mcp") {
+      t.mcpServer = zipf(MCP);
+      t.name = `mcp__${t.mcpServer}__call`;
+    } else if (t.kind === "skill") t.skill = zipf(SKILLS);
+    return t;
+  }
+
+  // the model works: a few responses, each with tool calls. returns the time of the last one
+  function work(h: Harness, sessionId: string, model: string, start: number, steps: number, gapMs: number): number {
+    const out = results.get(h)!;
+    let ts = start;
+    let context = 40_000 + rand() * 60_000;
+    for (let k = 0; k < steps && ts < to - 60_000; k++) {
+      ts += (0.4 + rand() * 1.2) * gapMs;
+      context = Math.min(900_000, context * (1.02 + rand() * 0.06));
+      out.responses.push({ harness: h, sessionId, ts, model, input: Math.round(200 + rand() * 2600), output: Math.round(150 + rand() * 900), cacheRead: Math.round(context), cacheWrite: Math.round(rand() < 0.2 ? context * 0.08 : 600), textWords: Math.round(20 + rand() * 160) });
+      for (let n = Math.floor(rand() * 3.4); n > 0; n--) out.tools.push(tool(h, sessionId, ts + 1000 + rand() * 4000));
+    }
+    return ts;
+  }
+
+  function spawn(h: Harness, parentId: string, parentModel: string, ts: number, day: number, project: string, depth: number): number {
+    const out = results.get(h)!;
+    const id = `demo-${++ids}`;
+    const childModel = rand() < 0.1 ? otherLab(h, day) : parentModel;
+    out.spawns.push({ harness: h, sessionId: parentId, ts, parentModel, childModel, childType: zipf(CHILD_TYPES), childSessionId: id });
+    out.tools.push({ harness: h, sessionId: parentId, ts, name: "Agent", kind: "agent" });
+    let end = work(h, id, childModel, ts + 4000, 3 + Math.floor(rand() * 10), 38_000);
+    if (depth < 2 && rand() < 0.16) for (let n = 1 + Math.floor(rand() * 3); n > 0; n--) end = Math.max(end, spawn(h, id, childModel, ts + 20_000 + rand() * 60_000, day, project, depth + 1));
+    out.sessions.push({ harness: h, id, startedAt: ts, endedAt: end, project, isSubagent: true, parentId });
+    machineOf.set(id, machineOf.get(parentId) ?? 0);
+    return end;
+  }
 
   const hourShape = [9, 5, 3, 1, 0, 1, 2, 6, 14, 30, 44, 48, 36, 40, 50, 52, 46, 38, 28, 26, 34, 40, 32, 18];
-  const hs = hourShape.reduce((a, b) => a + b, 0);
-  const hours = hourShape.map((h) => Math.round((h / hs) * total));
-  const weekHours = Array.from({ length: 7 }, (_, d) => hours.map((h) => Math.round((h / 7) * (d >= 5 ? 0.45 : 1.22))));
-
-  const weeks = Array.from({ length: 49 }, (_, i) => yearStart + i * 7 * 86_400_000);
-  const curve = (peak: number, width: number, height: number) => weeks.map((_, i) => Math.round(height * Math.exp(-((i - peak) ** 2) / (2 * width * width)) * (0.8 + rand() * 0.4)));
-  const series = [
-    { id: "claude-opus-5-5", label: "Opus 5.5", vendor: "Anthropic", values: curve(40, 9, 5200) },
-    { id: "gpt-6.1-sol", label: "GPT-6.1 Sol", vendor: "OpenAI", values: curve(36, 5, 2100) },
-    { id: "claude-opus-5", label: "Opus 5", vendor: "Anthropic", values: curve(22, 6, 2600) },
-    { id: "gpt-6-astra", label: "GPT-6 Astra", vendor: "OpenAI", values: curve(44, 4, 2400) },
-    { id: "claude-sonnet-5", label: "Sonnet 5", vendor: "Anthropic", values: curve(8, 6, 1500) },
-    { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", vendor: "Google", values: curve(30, 5, 500) },
-    { id: "gpt-5.6-sol", label: "GPT-5.6 Sol", vendor: "OpenAI", values: curve(12, 5, 900) },
-  ];
-  const sums = series.map((s) => s.values.reduce((a, b) => a + b, 0));
-  const responses = sums.reduce((a, b) => a + b, 0);
-  const models = series
-    .map((s, i) => ({ id: s.id, label: s.label, vendor: s.vendor, responses: sums[i]!, outputTokens: sums[i]! * 410, tokens: sums[i]! * 148_000, share: sums[i]! / responses, firstSeen: yearStart, lastSeen: yearStart + through * 86_400_000 }))
-    .sort((a, b) => b.responses - a.responses);
-
-  const share = [0.52, 0.33, 0.11, 0.04];
-  const names = ["Claude Code", "Codex", "Cursor", "Antigravity"];
-  const harnesses = order.map((id, i) => ({
-    id,
-    name: names[i]!,
-    prompts: Math.round(total * share[i]!),
-    sessions: Math.round(2900 * share[i]!),
-    responses: Math.round(responses * share[i]!),
-    toolCalls: Math.round(412_000 * share[i]!),
-    tokens: Math.round(21.4e9 * share[i]!),
-    outputTokens: Math.round(71e6 * share[i]!),
-    share: share[i]!,
-    firstUse: yearStart + i * 40 * 86_400_000,
-    activeDays: Math.round(290 * Math.sqrt(share[i]!)),
-  }));
-
-  const pshare = [0.31, 0.19, 0.12, 0.08, 0.06, 0.04, 0.03, 0.02];
-  const pnames = ["storefront", "ledger-api", "field-notes", "dotfiles", "trail-map", "lighthouse", "pantry", "weekend-synth"];
-  const w: Wrapped = {
-    meta: { year, generatedAt: Date.now(), timeZone: "America/Denver", dataThrough: yearStart + through * 86_400_000, sources: [], demo: true },
-    totals: {
-      prompts: total,
-      sessions: 2904,
-      subagentSessions: 1630,
-      responses,
-      toolCalls: 412_380,
-      activeDays: prompts.filter((n) => n > 0).length,
-      agentHours: 2140,
-      wallHours: 792,
-      tokens: { input: 212e6, output: 71e6, cacheRead: 20.3e9, cacheWrite: 820e6, reasoning: 19e6, total: 21.4e9 },
-      wordsTyped: 1_184_000,
-      wordsFromAgents: 53_200_000,
-    },
-    harnesses,
-    models,
-    modelCount: 17,
-    eras: { weeks, series },
-    projects: pnames.map((name, i) => ({ name, prompts: Math.round(total * pshare[i]!), sessions: Math.round(2904 * pshare[i]!), share: pshare[i]!, harnesses: 4 - Math.min(3, Math.floor(i / 2)) })),
-    projectCount: 41,
-    days: { prompts, topHarness },
-    hours,
-    weekHours,
-    records: {
-      busiestDay: { date: `${year}-11-05`, prompts: Math.max(...prompts) },
-      longestStreak: { days: 47, from: `${year}-09-14`, to: `${year}-10-30` },
-      latestNight: { date: `${year}-08-22`, time: "04:12" },
-      longestSession: { hours: 9.4, date: `${year}-10-03`, harness: "Claude Code" },
-      longestTurn: { minutes: 146, date: `${year}-11-12`, harness: "Codex", model: "GPT-6.1 Sol" },
-      peakParallel: { count: 11, date: `${year}-11-05` },
-      nightShare: 0.17,
-      morningShare: 0.12,
-      weekendShare: 0.14,
-      peakHour: 15,
-    },
-    voice: {
-      words: 1_184_000,
-      avgWords: 83,
-      medianWords: 31,
-      longest: { words: 2917, date: `${year}-06-18` },
-      topWords: "fix,test,build,screenshot,agent,design,again,actually,simpler,ship,review,button,video,plan,deploy,broken,layout,faster,commit,why,clean,retry,pixel,merge".split(",").map((name, i) => ({ name, n: Math.round(4100 / (i + 1.6)) })),
-      favorites: [
-        { name: "continue", n: 412 },
-        { name: "yes", n: 238 },
-        { name: "ship it", n: 121 },
-        { name: "try again", n: 96 },
-        { name: "why", n: 61 },
-      ],
-      please: 1893,
-      thanks: 407,
-      swears: 86,
-      questions: 3120,
-      attachments: 1240,
-    },
-    tools: {
-      total: 412_380,
-      perPrompt: 28.9,
-      byKind: [
-        { name: "shell", n: 201_300 },
-        { name: "read", n: 88_200 },
-        { name: "edit", n: 52_900 },
-        { name: "search", n: 31_400 },
-        { name: "mcp", n: 24_800 },
-        { name: "agent", n: 3200 },
-        { name: "web", n: 6100 },
-      ],
-      top: [
-        { name: "Read", n: 88_200 },
-        { name: "Edit", n: 41_000 },
-        { name: "Grep", n: 22_100 },
-      ],
-      shell: "git,rg,sed,bun,ls,cat,jq,gh,python,curl,sqlite3,xcodebuild".split(",").map((name, i) => ({ name, n: Math.round(61_000 / (i + 1.2)) })),
-      shellTotal: 201_300,
-      mcp: [
-        { name: "github", n: 9100 },
-        { name: "figma", n: 5200 },
-        { name: "linear", n: 4100 },
-        { name: "slack", n: 2800 },
-      ],
-      skills: [
-        { name: "code-review", n: 212 },
-        { name: "frontend-design", n: 140 },
-      ],
-      errors: 9210,
-    },
-    code: { edits: 52_900, filesEdited: 8120, linesAdded: 1_240_000, linesRemoved: 506_000, commits: 3184, pushes: 912, prs: 268 },
-    delegation: {
-      spawns: 3194,
-      native: 2480,
-      orchestrated: 714,
-      crossVendor: 388,
-      pairs: [
-        { from: "Opus 5.5", to: "Opus 5.5", fromVendor: "Anthropic", toVendor: "Anthropic", n: 1420 },
-        { from: "Opus 5.5", to: "Sonnet 5", fromVendor: "Anthropic", toVendor: "Anthropic", n: 610 },
-        { from: "Opus 5.5", to: "GPT-6.1 Sol", fromVendor: "Anthropic", toVendor: "OpenAI", n: 244 },
-        { from: "GPT-6.1 Sol", to: "GPT-6.1 Sol", fromVendor: "OpenAI", toVendor: "OpenAI", n: 398 },
-        { from: "GPT-6 Astra", to: "Opus 5.5", fromVendor: "OpenAI", toVendor: "Anthropic", n: 144 },
-        { from: "Opus 5", to: "Opus 5", fromVendor: "Anthropic", toVendor: "Anthropic", n: 290 },
-        { from: "GPT-6 Astra", to: "GPT-6.1 Sol", fromVendor: "OpenAI", toVendor: "OpenAI", n: 88 },
-      ],
-      types: [
-        { name: "Explore", n: 980 },
-        { name: "general-purpose", n: 720 },
-      ],
-    },
-    t3: { found: true, threads: 1640, humanThreads: 1120, runs: 6100, providers: [{ name: "Claude", n: 3300 }, { name: "Codex", n: 2500 }, { name: "Cursor", n: 300 }], prs: 142, scheduleRuns: 80, worktrees: 410, peakRuns: 14, sessionShare: 0.62, promptShare: 0.55 },
-    chaos: { interrupts: 1204, perHundredPrompts: 8.4 },
-    machines: [
-      { name: "studio", platform: "darwin", prompts: Math.round(total * 0.74), sessions: 2150, tokens: 13_050_000_000, toolCalls: 301_000, activeDays: 301, share: 0.61 },
-      { name: "mini", platform: "darwin", prompts: Math.round(total * 0.26), sessions: 754, tokens: 5_780_000_000, toolCalls: 122_000, activeDays: 188, share: 0.27 },
-      { name: "cloud-box", platform: "linux", prompts: 0, sessions: 0, tokens: 2_570_000_000, toolCalls: 44_000, activeDays: 0, share: 0.12 },
-    ],
-    archetype: { id: "", name: "", line: "", reasons: [], runnerUp: null },
-  };
-  w.archetype = pickArchetype(w);
-  return w;
+  const hourSum = hourShape.reduce((a, b) => a + b, 0);
+  let prCount = 0;
+  for (let day = 0; day <= through; day++) {
+    const dayStart = new Date(year, 0, 1 + day).getTime();
+    const weekday = (new Date(dayStart).getDay() + 6) % 7;
+    const ramp = 0.3 + (day / 365) * 1.15;
+    if (rand() < 0.07) continue;
+    let left = Math.round((weekday >= 5 ? 9 : 27) * ramp * (0.4 + rand() * 1.2) * (rand() < 0.04 ? 3 : 1));
+    while (left > 0) {
+      const era = day < 70 ? [0.2, 0.2, 0.6, 0] : day < 190 ? [0.55, 0.25, 0.15, 0.05] : [0.5, 0.42, 0.03, 0.05];
+      let r = rand();
+      let hi = 0;
+      while (hi < 3 && r > era[hi]!) r -= era[hi++]!;
+      const h = HARNESSES[hi]!;
+      const out = results.get(h)!;
+      const model = modelOf(h, day);
+      // a project has its season: the list moves through the year
+      const project = PROJECTS[Math.min(PROJECTS.length - 1, Math.floor(-Math.log(1 - rand() * 0.97) * 1.6 + (day / through) * 5 * rand()))]!;
+      const id = `demo-${++ids}`;
+      machineOf.set(id, day > 200 && rand() < 0.05 ? 2 : rand() < 0.25 ? 1 : 0);
+      let hr = rand() * hourSum;
+      let hour = 0;
+      while (hour < 23 && hr > hourShape[hour]!) hr -= hourShape[hour++]!;
+      let ts = dayStart + hour * 3_600_000 + rand() * 3_600_000;
+      const start = ts;
+      let end = ts;
+      const size = Math.min(left, 2 + Math.floor(rand() * 9));
+      for (let k = 0; k < size && ts < to - 3_600_000; k++) {
+        out.prompts.push({ harness: h, sessionId: id, ts, text: "", digest: digest(day) });
+        // now and then one prompt starts a run of hours
+        const long = day > 120 && rand() < 0.006;
+        end = Math.max(end, work(h, id, model, ts, long ? 10 + Math.floor(rand() * rand() * 260) : 1 + Math.floor(rand() * 5), long ? 110_000 : 40_000));
+        if (day > 140 && rand() < 0.02 + 0.1 * ((day - 140) / through)) {
+          const team = rand() < 0.012 ? 6 + Math.floor(rand() * 10) : 1 + Math.floor(rand() * 4);
+          for (let n = 0; n < team; n++) end = Math.max(end, spawn(h, id, model, ts + 6000 + rand() * 90_000, day, project, 1));
+        }
+        if (rand() < 0.013) out.interrupts.push({ harness: h, sessionId: id, ts: ts + 20_000 });
+        ts = Math.max(ts, end - (long ? 0 : 20_000)) + 60_000 + rand() * 360_000;
+      }
+      if (rand() < 0.03) out.prs.push({ harness: h, sessionId: id, ts: end, url: `https://github.com/example/${project}/pull/${++prCount}` });
+      out.sessions.push({ harness: h, id, startedAt: start, endedAt: end, project });
+      left -= size;
+    }
+  }
+  for (const r of results.values()) {
+    for (const list of [r.prompts, r.responses, r.tools, r.spawns, r.interrupts, r.prs] as { ts: number }[][]) list.sort((a, b) => a.ts - b.ts);
+    const first = r.responses[0]?.ts;
+    const last = r.responses.at(-1)?.ts;
+    if (first !== undefined && last !== undefined) r.coverage = { from: first, to: last };
+  }
+  const all = [...results.values()];
+  const home = "/home/demo";
+  const wrapped = aggregate({ year, from, to, home, results: all, t3: null, machines, machineOf });
+  wrapped.lab = labData({ year, home, results: all, t3: null });
+  wrapped.meta.demo = true;
+  return wrapped;
 }

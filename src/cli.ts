@@ -8,6 +8,7 @@ import pkg from "../package.json";
 import { aggregate } from "./aggregate/index.ts";
 import { yearWindow } from "./collect/util.ts";
 import { demoWrapped } from "./demo.ts";
+import { labData } from "./aggregate/lab.ts";
 import { discover, localName, tailscaleBin, type Discovery, type Found } from "./discover.ts";
 import { combine, decodeBundle, encodeBundle, frameBundle, makeBundle, type Bundle } from "./fleet.ts";
 import { buildSite } from "./site/build.ts";
@@ -317,6 +318,7 @@ async function collectAll(hosts: string[], files: string[], inbox: string | null
   }
   const all = combine(bundles, window.from, window.to);
   const wrapped = aggregate({ year, ...window, home: homedir(), results: all.results, t3: all.t3, machines: all.machines, machineOf: all.machineOf });
+  wrapped.lab = labData({ year, home: homedir(), results: all.results, t3: all.t3 });
   return { wrapped, missed };
 }
 

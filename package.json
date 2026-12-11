@@ -1,6 +1,6 @@
 {
   "name": "agent-wrapped",
-  "version": "0.2.4",
+  "version": "0.3.0",
   "type": "module",
   "description": "your year with coding agents, across every harness, as cards you can share. it runs on your machine and uploads nothing.",
   "keywords": [
@@ -35,9 +35,8 @@
     "typecheck": "bunx tsc --noEmit"
   },
   "dependencies": {
-    "@fontsource-variable/big-shoulders-display": "^5.3.0",
-    "@fontsource-variable/fraunces": "^5.3.0",
-    "@fontsource/dm-mono": "^5.3.0",
+    "@fontsource-variable/martian-mono": "^5.3.1",
+    "@fontsource-variable/saira": "^5.3.1",
     "modern-screenshot": "^4.7.0"
   },
   "devDependencies": {
