@@ -38,7 +38,7 @@ bunx github:rami-maalouf/agent-wrapped --help        # every option
 You ran it before and you still get the old cards? `bunx` keeps the copy it downloaded first. Name the release to get the new one:
 
 ```bash
-bunx github:rami-maalouf/agent-wrapped#v0.3.0
+bunx github:rami-maalouf/agent-wrapped#v0.3.1
 ```
 
 In the page: the arrow keys move between cards, `S` saves the card as a 1080 x 1920 image, `N` shows or hides project names, and "the numbers" explains how each number was counted.

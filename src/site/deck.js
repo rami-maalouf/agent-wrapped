@@ -55,7 +55,7 @@
   // a long name is cut, so it cannot run into the column beside it
   const clip = (t, n) => (t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t);
   const frame = (d, n, title, body) => `<div class="tm">
-    <div class="hd"><span><b>AGENT WRAPPED ${d.lab.meta.year}</b> / ${d.meta && d.meta.demo ? "SAMPLE DATA" : "TELEMETRY"}</span><span>${title} <b>${String(n).padStart(2, "0")}/10</b></span></div>
+    <div class="hd"><span><b>AGENT WRAPPED ${d.lab.meta.year}</b>${d.meta && d.meta.demo ? " / SAMPLE DATA" : ""}</span><span>${title} <b>${String(n).padStart(2, "0")}/10</b></span></div>
     ${body}
   </div>`;
   const head = (kk, fig, un, line, size = 200) =>
