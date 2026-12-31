@@ -165,13 +165,13 @@ async function localNetwork(): Promise<string[]> {
 
 // --- the ssh test -------------------------------------------------------------------
 const PROBE =
-  'PATH="$HOME/.bun/bin:$HOME/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:$PATH"; b=0; command -v bun >/dev/null 2>&1 && b=1; n=0; for d in .claude .codex .gemini .cursor .t3 .local/share/opencode .local/share/devin; do [ -e "$HOME/$d" ] && n=$((n+1)); done; echo "agent-wrapped-probe bun=$b stores=$n"';
+  'PATH="$HOME/.bun/bin:$HOME/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:$PATH"; b=0; command -v bun >/dev/null 2>&1 && b=1; n=0; for d in .claude .codex .gemini .cursor .t3 .local/share/opencode .local/share/devin; do [ -e "$HOME/$d" ] && n=$((n+1)); done; h=$(scutil --get LocalHostName 2>/dev/null || uname -n); echo "agent-wrapped-probe bun=$b stores=$n host=$h"';
 
-async function trySsh(address: string, trustNew: boolean): Promise<{ ok: boolean; bun?: boolean; stores?: number; fail?: "refused" | "unknown key" | "unreachable" }> {
+async function trySsh(address: string, trustNew: boolean): Promise<{ ok: boolean; bun?: boolean; stores?: number; host?: string; fail?: "refused" | "unknown key" | "unreachable" }> {
   // tailscale proves which machine answers at a tailnet name, so its first host key can be kept
   const r = await run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", "-o", `StrictHostKeyChecking=${trustNew ? "accept-new" : "yes"}`, address, PROBE], 12_000);
-  const m = r.out.match(/agent-wrapped-probe bun=(\d) stores=(\d+)/);
-  if (m) return { ok: true, bun: m[1] === "1", stores: Number(m[2]) };
+  const m = r.out.match(/agent-wrapped-probe bun=(\d) stores=(\d+) host=(\S*)/);
+  if (m) return { ok: true, bun: m[1] === "1", stores: Number(m[2]), host: norm(m[3]!) };
   if (/permission denied/i.test(r.err)) return { ok: false, fail: "refused" };
   if (/host key verification failed|no .* host key is known/i.test(r.err)) return { ok: false, fail: "unknown key" };
   return { ok: false, fail: "unreachable" };
@@ -213,8 +213,10 @@ export async function discover(home: string): Promise<Discovery> {
 
   if (net.state === "stopped") notes.push("tailscale is installed here but it is stopped. with tailscale on, this machine sees the machines of your tailnet, and they can send their counts here with no ssh key.");
 
+  // what each machine that ssh reached calls itself
+  const ownName = new Map<string, string>();
   await Promise.all(
-    [...byKey.values()].map(async (f) => {
+    [...byKey].map(async ([key, f]) => {
       if (f.online === false && f.sources.length === 1) {
         f.why = "it is off or not connected";
         return;
@@ -224,6 +226,7 @@ export async function discover(home: string): Promise<Discovery> {
         const r = await trySsh(address, address === f.tailscale);
         if (r.ok) {
           f.stores = r.stores;
+          if (r.host) ownName.set(key, r.host);
           if (r.bun) {
             f.method = "ssh";
             f.ssh = address;
@@ -247,6 +250,17 @@ export async function discover(home: string): Promise<Discovery> {
             : "this machine cannot reach it now";
     }),
   );
+
+  // an ssh alias such as "work" and the tailnet name of the same machine are one machine
+  for (const [key, name] of ownName) {
+    if (selfKeys.has(name)) byKey.delete(key);
+    const twin = name !== key && !ownName.has(name) ? byKey.get(name) : undefined;
+    const f = byKey.get(key);
+    if (!twin || !f) continue;
+    for (const s of twin.sources) if (!f.sources.includes(s)) f.sources.push(s);
+    f.why += `. its own name is ${twin.name}`;
+    byKey.delete(name);
+  }
 
   const rank = { ssh: 0, send: 1, none: 2 } as const;
   const machines = [...byKey.values()].sort((a, b) => rank[a.method] - rank[b.method] || Number(b.mine) - Number(a.mine) || a.name.localeCompare(b.name));
