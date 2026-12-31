@@ -13,7 +13,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import type { T3Collector, T3Result, T3Run, T3Subagent, T3Thread, T3Tool, T3Turn, ToolKind } from "../types.ts";
-import { openReadOnly, summarize, toMs, walk, yearWindow } from "./util.ts";
+import { isBusy, openReadOnly, openStore, summarize, toMs, walk, yearWindow } from "./util.ts";
 
 // option ids that carry the reasoning effort. "reasoning" is the v1 cursor spelling.
 const EFFORT_IDS = "'effort','reasoningEffort','reasoning_effort','thought_level','reasoning'";
@@ -29,6 +29,7 @@ function all<T>(db: Database, notes: string[], label: string, sql: string, ...pa
   try {
     return db.query(sql).all(...params) as T[];
   } catch (e) {
+    if (isBusy(e)) throw e;
     notes.push(`t3: could not read ${label}: ${(e as Error).message}`);
     return [];
   }
@@ -58,10 +59,25 @@ const ATTACH_ONLY = "[User attached one or more files without additional text. R
  * - the markdown links t3 writes for attached images, files and threads (t3-context://)
  * - the agent's question in front of an answer (message id "async-answer:...")
  */
+const ANSWER_ID = "async-answer:";
+
+/** true when every answer is the label of an option that the agent offered */
+function onlyOptions(questions: string | null, answers: string | null): boolean {
+  try {
+    const labels = new Set<string>();
+    for (const q of JSON.parse(questions ?? "[]")) for (const o of q?.options ?? []) labels.add(String(o?.label ?? o).trim());
+    const given = Object.values(JSON.parse(answers ?? "{}")).flat().map((v) => String(v).trim()).filter(Boolean);
+    // several options of one question can be stored as one text with commas or lines between them
+    return given.length > 0 && given.every((v) => labels.has(v) || v.split(/, |\n/).every((part) => labels.has(part.trim())));
+  } catch {
+    return false;
+  }
+}
+
 function humanText(id: string, raw: string | null, answers: Map<string, string>): { text: string; how: string } {
   const t = raw ?? "";
-  if (id.startsWith("async-answer:")) {
-    const known = answers.get(id.slice("async-answer:".length));
+  if (id.startsWith(ANSWER_ID)) {
+    const known = answers.get(id.slice(ANSWER_ID.length));
     if (known !== undefined) return { text: known.trim(), how: "answerFromRequest" };
     // no request item for this answer: the stored text is one question line, then the answer
     const nl = t.indexOf("\n");
@@ -164,8 +180,8 @@ export const collect: T3Collector = async (ctx) => {
   const tools = out.tools!;
   const interrupts = out.interrupts!;
   const dir = join(ctx.home, ".t3", "userdata");
-  const v2 = openReadOnly(join(dir, "statev2.sqlite"));
-  const legacy = openReadOnly(join(dir, "state.sqlite"));
+  const v2 = openStore(join(dir, "statev2.sqlite"));
+  const legacy = openStore(join(dir, "state.sqlite"));
   if (!v2 && !legacy) return out;
   out.found = true;
 
@@ -199,7 +215,7 @@ export const collect: T3Collector = async (ctx) => {
   // v1 native session ids by thread and provider, from the resume cursors
   const legacyNative = new Map<string, string>();
   // human messages wait here until the v1 runs are known too
-  const pendingMessages: { id: string; threadId: string; runId: string | null; ts: number; text: string; attachments: number }[] = [];
+  const pendingMessages: { id: string; threadId: string; runId: string | null; ts: number; text: string; attachments: number; click?: boolean }[] = [];
 
   try {
     if (v2) {
@@ -596,19 +612,27 @@ export const collect: T3Collector = async (ctx) => {
       // the answers the human gave to an agent's questions, by request id. the message row of an
       // answer holds "question, new line, answer", so the answer alone comes from the request item.
       const answers = new Map<string, string>();
-      for (const a of all<{ rid: string | null; answers: string | null }>(
+      // answers that are only options the human clicked: nothing was typed, so they are not prompts
+      const clicked = new Set<string>();
+      for (const a of all<{ rid: string | null; answers: string | null; questions: string | null; picked: string | null }>(
         v2, notes, "question answers",
         `select json_extract(i.payload_json,'$.requestId') as rid,
-           (select group_concat(a.value, char(10)) from json_each(i.payload_json,'$.questionAnswer.answers') a) as answers
+           (select group_concat(a.value, char(10)) from json_each(i.payload_json,'$.questionAnswer.answers') a) as answers,
+           json_extract(i.payload_json,'$.questions') as questions, json_extract(i.payload_json,'$.questionAnswer.answers') as picked
          from orchestration_v2_projection_turn_items i where i.type = 'user_input_request'`,
       )) {
-        if (a.rid && a.answers !== null) answers.set(a.rid, a.answers);
+        if (!a.rid || a.answers === null) continue;
+        answers.set(a.rid, a.answers);
+        if (onlyOptions(a.questions, a.picked)) clicked.add(a.rid);
       }
+      let clicks = 0;
       const stripped: Record<string, number> = {};
       for (const m of msgRows) {
+        const click = m.message_id.startsWith(ANSWER_ID) && clicked.has(m.message_id.slice(ANSWER_ID.length));
+        if (click) clicks++;
         const { text, how } = humanText(m.message_id, m.text, answers);
         stripped[how] = (stripped[how] ?? 0) + 1;
-        pendingMessages.push({ id: m.message_id, threadId: m.thread_id, runId: m.run_id, ts: toMs(m.created_at), text, attachments: m.attachments ?? 0 });
+        pendingMessages.push({ id: m.message_id, threadId: m.thread_id, runId: m.run_id, ts: toMs(m.created_at), text, attachments: m.attachments ?? 0, ...(click && { click }) });
       }
       const userRoleTotal = all<{ n: number }>(
         v2, notes, "user message count",
@@ -618,14 +642,15 @@ export const collect: T3Collector = async (ctx) => {
         `userMessages: ${msgRows.length} of ${userRoleTotal} user-role rows in the window. only messages the human ` +
           `wrote in t3 are kept (payload.createdBy = "user"). left out: prompts that agents, schedules and delegate ` +
           `results send as user-role rows (createdBy = "agent"), rows imported from native transcripts (id "import:..."), ` +
-          `automatic idle-compaction and limit-resume rows. answers to an agent's question are kept.`,
+          `automatic idle-compaction and limit-resume rows. ${clicks} of them are answers to an agent's question that are ` +
+          `only options the human clicked: they are marked and do not count as prompts, but a run ends at one.`,
         `userMessages: text is what the human wrote, and chars is its length. what t3 adds is taken out ` +
           `(${JSON.stringify(stripped)}): attachmentPlaceholder = the fixed sentence t3 stores for a message with ` +
           `attachments and no words (text is then empty); contextLinks = markdown links to attached images, files and ` +
           `threads (t3-context://...); terminalContext = the terminal lines under an @terminal mention; ` +
           `answerFromRequest = the row holds the agent's question and the answer, and only the answer is kept, read ` +
           `from the question's own turn item; answerAfterFirstLine = that item is missing, so the first line (the ` +
-          `question) is dropped. an answer can be an option the human picked, not typed. slash commands such as ` +
+          `question) is dropped. slash commands such as ` +
           `/compact are kept as they are. attachments is the length of payload.attachments.`,
       );
 
@@ -1207,6 +1232,7 @@ export const collect: T3Collector = async (ctx) => {
       provider: run?.provider,
       nativeId,
       attachments: m.attachments,
+      ...(m.click && { click: true }),
     });
   }
   if (pendingMessages.length) {
@@ -1292,7 +1318,8 @@ if (import.meta.main) {
   if (codexDb) {
     try {
       for (const r of codexDb.query("select id from threads").all() as { id: string }[]) codexIds.add(r.id);
-    } catch {
+    } catch (e) {
+      if (isBusy(e)) throw e;
       // a codex store with another schema: leave the set empty
     }
     codexDb.close();

@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import pkg from "../package.json";
-import { aggregate } from "./aggregate/index.ts";
+import { HARNESS_NAMES, aggregate } from "./aggregate/index.ts";
 import { yearWindow } from "./collect/util.ts";
 import { demoWrapped } from "./demo.ts";
 import { labData } from "./aggregate/lab.ts";
@@ -13,7 +13,7 @@ import { discover, localName, tailscaleBin, type Discovery, type Found } from ".
 import { combine, decodeBundle, encodeBundle, frameBundle, makeBundle, type Bundle } from "./fleet.ts";
 import { buildSite } from "./site/build.ts";
 import { emptyResult, type CollectResult, type Collector, type Harness, type T3Result } from "./types.ts";
-import type { Wrapped } from "./wrapped.ts";
+import type { Problem, Wrapped } from "./wrapped.ts";
 
 // how another machine runs this tool. the version tag makes every machine run the same code as
 // this one: bunx keeps a copy of a package for some time, so a plain name can give an older copy.
@@ -29,7 +29,7 @@ usage: agent-wrapped [options]          build the page from this machine
        agent-wrapped discover           only list the other machines and how each one can be counted
        agent-wrapped export [options]   write this machine's counts to a file, for a page built on another machine
 
-  --year <year>   the calendar year to count (default: this year)
+  --year <year>   the calendar year to count (default: this year, and in january the year that just ended)
   --out <folder>  where to write index.html and wrapped.json (default: ./agent-wrapped-<year>)
   --demo          build the page from invented sample data, not from your history
   --open          open the page when it is ready (the default in a terminal)
@@ -87,7 +87,9 @@ for (let i = 0; i < argv.length; i++) {
 const flag = (name: string) => flags.has(name);
 const opt = (name: string, fallback: string) => values.get(name)?.at(-1) ?? fallback;
 
-const year = Number(opt("year", String(new Date().getFullYear())));
+// in january "your year" is the one that just ended: the new one has a few days of history
+const now = new Date();
+const year = Number(opt("year", String(now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear())));
 if (!Number.isInteger(year) || year < 2000 || year > 2100) fail(`--year needs a year such as ${new Date().getFullYear()}`);
 // the window is this machine's calendar year. a machine reached with --ssh gets the same
 // window as numbers, so a machine in another time zone counts the same hours.
@@ -161,7 +163,7 @@ rules:
   password. these change the person's setup. when you started tailscale, stop it again at the
   end. everything else, do yourself.
 - the tool only reads. do not change, move or delete any agent history.
-- a .awr file holds counts, project names and single words, and no prompt text. it is still
+- a .awr file holds counts, project names, single words and very short prompts. it is still
   private: move it only between this person's machines, and delete each copy when the page is built.
 - send nothing to any other service.
 `);
@@ -182,21 +184,24 @@ async function retry<T>(run: () => Promise<T>, tries = 4): Promise<T> {
   }
 }
 
-async function collectLocal(): Promise<{ results: CollectResult[]; t3: T3Result | null }> {
+async function collectLocal(): Promise<{ results: CollectResult[]; t3: T3Result | null; problems: Problem[] }> {
   const ctx = { home: homedir(), ...window, log: (m: string) => log(`  ${m}`) };
   const results: CollectResult[] = [];
+  const problems: Problem[] = [];
   for (const name of COLLECTORS) {
     const started = Date.now();
     try {
       const mod = (await import(`./collect/${name}.ts`)) as { collect: Collector };
       const r = await retry(() => mod.collect(ctx));
       results.push(r);
+      for (const why of r.problems ?? []) problems.push({ name: HARNESS_NAMES[name] ?? name, why });
       log(`${r.found ? "read" : "none"}  ${name.padEnd(12)} ${r.prompts.length} prompts, ${r.responses.length} responses, ${r.tools.length} tool calls  (${((Date.now() - started) / 1000).toFixed(1)}s)`);
     } catch (err) {
       // one broken store must not stop the others
       const r = emptyResult(name);
       r.notes.push(`could not read this store: ${(err as Error).message}`);
       results.push(r);
+      problems.push({ name: HARNESS_NAMES[name] ?? name, why: (err as Error).message });
       log(`fail  ${name.padEnd(12)} ${(err as Error).message}`);
     }
   }
@@ -207,9 +212,10 @@ async function collectLocal(): Promise<{ results: CollectResult[]; t3: T3Result 
     t3 = await retry(() => mod.collect(ctx));
     log(`${t3.found ? "read" : "none"}  ${"t3".padEnd(12)} ${t3.threads.length} threads, ${t3.runs.length} runs, ${t3.subagents.length} subagents  (${((Date.now() - started) / 1000).toFixed(1)}s)`);
   } catch (err) {
+    problems.push({ name: HARNESS_NAMES.t3!, why: (err as Error).message });
     log(`fail  t3           ${(err as Error).message}`);
   }
-  return { results, t3 };
+  return { results, t3, problems };
 }
 
 const localBundle = async (): Promise<Bundle> => makeBundle({ ...(await collectLocal()), home: homedir(), machine, tool: pkg.version, year, ...window });
@@ -244,7 +250,7 @@ if (command === "export") {
     const file = resolve(out);
     writeFileSync(file, encodeBundle(bundle));
     log(`\nwrote ${file}`);
-    log(`it holds counts, project names and single words from "${machine.name}". it holds no prompt text.`);
+    log(`it holds counts, project names, single words and prompts of four words or fewer from "${machine.name}". it holds no longer prompt.`);
     log(`on the machine that builds the page: agent-wrapped --year ${year} --with <this file>`);
     process.stdout.write(`${file}\n`);
   }
@@ -305,23 +311,25 @@ async function takeInbox(dir: string): Promise<Remote[]> {
   return out;
 }
 
-async function collectAll(hosts: string[], files: string[], inbox: string | null): Promise<{ wrapped: Wrapped; missed: Remote[] }> {
+async function collectAll(hosts: string[], files: string[], inbox: string | null): Promise<Wrapped> {
   // a host that starts with "-" would be read by ssh as an option
   for (const h of hosts) if (!/^[A-Za-z0-9_][A-Za-z0-9._@:-]*$/.test(h)) fail(`--ssh needs a host name such as mini or me@10.0.0.5, not "${h}"`);
   // the other machines work while this one reads its own stores
   const pending = hosts.map((h) => overSsh(h));
   if (hosts.length) log(`asked ${hosts.length === 1 ? hosts[0] : `${hosts.length} machines`} over ssh. reading this machine:`);
   const bundles = [await localBundle()];
-  const missed: Remote[] = [];
+  const problems: Problem[] = [];
   for (const r of [...files.map(fromFile), ...(inbox ? await takeInbox(inbox) : []), ...(await Promise.all(pending))]) {
     if (r.bundle && r.bundle.year !== year) r.error = `it holds ${r.bundle.year}: export it again with --year ${year}`;
-    if (r.error || !r.bundle) missed.push(r);
+    if (r.error || !r.bundle) problems.push({ name: r.label, why: r.error ?? "it sent nothing" });
     else bundles.push(r.bundle);
   }
+  for (const b of bundles) for (const p of b.problems ?? []) problems.push({ name: bundles.length > 1 ? `${p.name} on ${b.machine.name}` : p.name, why: p.why });
   const all = combine(bundles, window.from, window.to);
   const wrapped = aggregate({ year, ...window, home: homedir(), results: all.results, t3: all.t3, machines: all.machines, machineOf: all.machineOf });
   wrapped.lab = labData({ year, home: homedir(), results: all.results, t3: all.t3 });
-  return { wrapped, missed };
+  if (problems.length) wrapped.meta.problems = problems;
+  return wrapped;
 }
 
 if (flag("demo") && (values.has("ssh") || values.has("with") || flag("inbox") || command === "fleet")) fail("--demo uses invented data: it takes no other machine");
@@ -362,6 +370,8 @@ if (command === "fleet") {
       if (!answer || answer === "y" || answer === "yes") break;
       for (const part of answer.split(/[\s,]+/)) {
         const m = d.machines[Number(part) - 1];
+        if (!m) log(`"${part}" is not a number from the list. to leave a machine out, type its number.`);
+        else if (!usable(m)) log(`${m.name} cannot be counted: ${m.why}`);
         if (!m || !usable(m)) continue;
         if (marked.has(m.name)) marked.delete(m.name);
         else marked.add(m.name);
@@ -387,7 +397,7 @@ if (command === "fleet") {
   ask.close();
 }
 
-const { wrapped, missed } = flag("demo") ? { wrapped: demoWrapped(year), missed: [] as Remote[] } : await collectAll(plan.hosts, plan.files, plan.inbox ? join(outDir, "received") : null);
+const wrapped = flag("demo") ? demoWrapped(year) : await collectAll(plan.hosts, plan.files, plan.inbox ? join(outDir, "received") : null);
 if (tailscaleStarted) {
   Bun.spawnSync([tailscaleBin()!, "down"], { stdout: "ignore", stderr: "ignore" });
   log("tailscale is off again.");
@@ -403,7 +413,7 @@ if (wrapped.machines && !wrapped.meta.demo) {
   const width = Math.max(...wrapped.machines.map((m) => m.name.length));
   for (const m of wrapped.machines) log(`  ${m.name.padEnd(width)}  ${m.prompts.toLocaleString("en-US")} prompts, ${m.share > 0 && m.share < 0.01 ? "<1" : Math.round(m.share * 100)}% of the tokens`);
 } else if (!wrapped.meta.demo) log("counted on this machine. nothing was uploaded.");
-for (const r of missed) log(`not counted: ${r.label}: ${r.error}`);
+for (const p of wrapped.meta.problems ?? []) log(`not counted: ${p.name}: ${p.why}`);
 // little or no history: say it here too, so nobody opens a page they did not expect
 if (wrapped.totals.prompts === 0) {
   const years = new Set<number>();
@@ -414,7 +424,7 @@ if (wrapped.totals.prompts === 0) {
   log(`no prompts from ${year} on ${wrapped.machines ? "these machines" : "this machine"}.`);
   log(years.size ? `the stores here hold history from ${[...years].sort().join(", ")}: try --year ${Math.max(...years)}` : "try --demo to see the story with sample data.");
 } else if (wrapped.totals.prompts < 40) {
-  log(`only ${wrapped.totals.prompts} prompts from ${year}: the story is short, and it grows as you use your agents.`);
+  log(`only ${wrapped.totals.prompts} ${wrapped.totals.prompts === 1 ? "prompt" : "prompts"} from ${year}: the story is short, and it grows as you use your agents.`);
 }
 
 // open the page for a person at a terminal. a script or an agent has to ask for it.

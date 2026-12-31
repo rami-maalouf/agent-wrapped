@@ -4,7 +4,7 @@
 //
 // nothing here keeps prompt text, command lines or file paths. the output holds counts, dates,
 // model names, tool names, project folder names, single words and repeated prompts of four words or fewer.
-import { HARNESS_NAMES, projectResolver } from "./index.ts";
+import { HARNESS_NAMES, isProject, projectResolver } from "./index.ts";
 import { BUILTIN, MAX_TYPED_WORDS, digestPrompt, digestShell } from "./digest.ts";
 import { harnessOfProvider, mergeT3 } from "./merge.ts";
 import { modelInfo } from "./models.ts";
@@ -167,6 +167,8 @@ interface Prepared {
   lastDay: number;
   dayDate: (i: number) => string;
   prompts: PromptEv[];
+  /** answers that the human clicked. they are not prompts, but each one ends a run and starts the next */
+  clicks: PromptEv[];
   responses: ResponseEv[];
   tools: ToolEv[];
   starts: StartEv[];
@@ -266,11 +268,16 @@ function prepare(input: LabInput): Prepared {
 
   // --- prompts ---
   const prompts: PromptEv[] = [];
+  const clicks: PromptEv[] = [];
   for (const r of results) {
     for (const p of r.prompts) {
       const dg = p.digest ?? digestPrompt(p.text ?? "");
       if (dg.builtin) continue;
       dataThrough = Math.max(dataThrough, p.ts);
+      if (p.click) {
+        clicks.push({ ...base(p.harness, p.sessionId, p.ts), dg, opener: null });
+        continue;
+      }
       // the first word, by the same rule that keeps commands and mentions out of the favorites
       let opener: string | null = null;
       const text = (p.text ?? "").trim();
@@ -444,7 +451,7 @@ function prepare(input: LabInput): Prepared {
       // a t3 thread can hold sessions of two harnesses: the one with the most responses names it
       harness: topKey(convResponses.get(c) ?? new Map()) ?? convHarness.get(c) ?? "t3",
       isSubagent: marks.length ? marks.every(Boolean) : !!thread?.isChild,
-      project: convProject(c),
+      project: isProject(convProject(c)) ? convProject(c) : null,
       model: model ? modelInfo(model).label : "",
     };
     convCache.set(c, info);
@@ -452,11 +459,9 @@ function prepare(input: LabInput): Prepared {
   };
 
   const dayDate = (i: number) => dayKey(yearStart + i * DAY_MS + DAY_MS / 2);
-  return { year, yearStart, daysInYear, weekCount, dataThrough, lastDay: stamp(dataThrough).di, dayDate, prompts, responses, tools, starts, interrupts, prs, conv, parentOf, spans };
+  return { year, yearStart, daysInYear, weekCount, dataThrough, lastDay: stamp(dataThrough).di, dayDate, prompts, clicks, responses, tools, starts, interrupts, prs, conv, parentOf, spans };
 }
 
-// a project name that is a real project: not the home folder and not a missing name
-const realProject = (name: string | null): name is string => !!name && name !== "~" && name !== "/";
 const harnessName = (id: string) => HARNESS_NAMES[id] ?? id;
 const label = (id: string) => modelInfo(id).label;
 
@@ -481,7 +486,7 @@ function tokens(p: Prepared) {
       addTok(get(byModel, x.model), x);
       (modelMonth.get(x.model) ?? modelMonth.set(x.model, zeros(MONTHS)).get(x.model)!)[x.mo]! += x.total;
     } else addTok(noModel, x);
-    if (realProject(x.project)) addTok(get(byProject, x.project), x);
+    if (isProject(x.project)) addTok(get(byProject, x.project), x);
     else addTok(noProject, x);
     month.total[x.mo]! += x.total;
     month.input[x.mo]! += x.input;
@@ -633,10 +638,8 @@ function projects(p: Prepared) {
   }
   const map = new Map<string, P>();
   const get = (name: string) => map.get(name) ?? map.set(name, { prompts: 0, sessions: new Set(), tokens: 0, toolCalls: 0, days: new Set(), first: Infinity, last: 0, models: new Map(), harnesses: new Map(), weeks: zeros(p.weekCount) }).get(name)!;
-  const withPrompt = new Set<string>();
   for (const x of p.prompts) {
-    if (x.project) withPrompt.add(x.project);
-    if (!realProject(x.project)) continue;
+    if (!isProject(x.project)) continue;
     const s = get(x.project);
     s.prompts++;
     s.sessions.add(x.key);
@@ -647,15 +650,15 @@ function projects(p: Prepared) {
     s.weeks[x.wk]!++;
   }
   for (const x of p.responses) {
-    if (!realProject(x.project)) continue;
+    if (!isProject(x.project)) continue;
     const s = get(x.project);
     s.tokens += x.total;
     if (x.model) bump(s.models, x.model, x.total);
   }
-  for (const x of p.tools) if (realProject(x.project)) get(x.project).toolCalls++;
+  for (const x of p.tools) if (isProject(x.project)) get(x.project).toolCalls++;
   const totalPrompts = p.prompts.length;
-  const list = [...map.entries()]
-    .filter(([, s]) => s.prompts > 0)
+  const withPrompt = [...map.entries()].filter(([, s]) => s.prompts > 0);
+  const list = withPrompt
     .sort((a, b) => b[1].prompts - a[1].prompts)
     .slice(0, 12)
     .map(([name, s]) => {
@@ -676,7 +679,7 @@ function projects(p: Prepared) {
         weeklyPrompts: s.weeks,
       };
     });
-  return { list, projectCount: withPrompt.size, promptsWithProject: p.prompts.filter((x) => realProject(x.project)).length };
+  return { list, projectCount: withPrompt.length, promptsWithProject: p.prompts.filter((x) => isProject(x.project)).length };
 }
 
 // --- live sessions: the sweep that parallel, rhythm and leverage share -----------------------
@@ -761,7 +764,7 @@ function rhythm(p: Prepared, sw: Sweep) {
     weekHour.prompts[x.wd]![x.hr]!++;
     day.prompts[x.di]!++;
     daySessions[x.di]!.add(x.key);
-    if (realProject(x.project)) bump(dayProjectPrompts[x.di]!, x.project);
+    if (isProject(x.project)) bump(dayProjectPrompts[x.di]!, x.project);
     const shifted = x.ts - DAY_START_HOUR * 3_600_000;
     const d = new Date(shifted);
     const start = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -778,7 +781,7 @@ function rhythm(p: Prepared, sw: Sweep) {
     day.tokens[x.di]! += x.total;
     day.fresh[x.di]! += x.fresh;
     dayAgents[x.di]!.add(x.key);
-    if (realProject(x.project)) bump(dayProjectTokens[x.di]!, x.project, x.total);
+    if (isProject(x.project)) bump(dayProjectTokens[x.di]!, x.project, x.total);
     if (x.model) {
       bump(dayModel[x.di]!, x.model, x.total);
       bump(dayModelResponses[x.di]!, x.model);
@@ -874,7 +877,7 @@ function parallel(p: Prepared, sw: Sweep) {
     hits.forEach((hit, row) => {
       const info = p.conv(hit.c);
       for (const [a, b] of hit.list) {
-        bars.push({ row, start: round((Math.max(a, from) - from) / 60_000), end: round((Math.min(b, to) - from) / 60_000), harness: harnessName(info.harness), model: info.model, project: realProject(info.project) ? info.project : null, isSubagent: info.isSubagent });
+        bars.push({ row, start: round((Math.max(a, from) - from) / 60_000), end: round((Math.min(b, to) - from) / 60_000), harness: harnessName(info.harness), model: info.model, project: isProject(info.project) ? info.project : null, isSubagent: info.isSubagent });
       }
     });
   }
@@ -959,7 +962,7 @@ function delegation(p: Prepared, tok: ReturnType<typeof tokens>) {
       const info = p.conv(c);
       const firstTs = list.reduce((a, s) => Math.min(a, s.ts), Infinity);
       const lastTs = list.reduce((a, s) => Math.max(a, s.ts), 0);
-      return { direct: list.length, total: total(c, new Set()), date: dayKey(firstTs), lastDate: dayKey(lastTs), harness: harnessName(info.harness), model: info.model, project: realProject(info.project) ? info.project : null };
+      return { direct: list.length, total: total(c, new Set()), date: dayKey(firstTs), lastDate: dayKey(lastTs), harness: harnessName(info.harness), model: info.model, project: isProject(info.project) ? info.project : null };
     })
     .sort((a, b) => b.total - a.total || b.direct - a.direct)
     .slice(0, 10);
@@ -1020,6 +1023,8 @@ interface Turn {
   conv: string;
   ts: number;
   wc: number;
+  /** the run starts at an answer that the human clicked, not at a prompt */
+  click: boolean;
   events: TurnEvent[];
   /** minutes of the unbroken run after the prompt */
   minutes: number;
@@ -1036,10 +1041,12 @@ interface Turn {
 }
 function turns(p: Prepared): Turn[] {
   const byConv = new Map<string, Turn[]>();
-  for (const x of p.prompts) {
-    const t: Turn = { conv: x.conv, ts: x.ts, wc: x.dg.wc, events: [], minutes: 0, later: 0, wall: 0, pauses: 0, tokens: 0, toolCalls: 0, starts: 0, model: null, harness: null };
+  const start = (x: PromptEv, click: boolean) => {
+    const t: Turn = { conv: x.conv, ts: x.ts, wc: x.dg.wc, click, events: [], minutes: 0, later: 0, wall: 0, pauses: 0, tokens: 0, toolCalls: 0, starts: 0, model: null, harness: null };
     (byConv.get(x.conv) ?? byConv.set(x.conv, []).get(x.conv)!).push(t);
-  }
+  };
+  for (const x of p.prompts) start(x, false);
+  for (const x of p.clicks) start(x, true);
   for (const list of byConv.values()) list.sort((a, b) => a.ts - b.ts);
   // the conversation whose turns get an event: the event's own conversation when it has a human
   // prompt, else the nearest conversation above it that has one
@@ -1137,11 +1144,12 @@ function tasks(p: Prepared, list: Turn[]) {
       end: clock(t.ts + t.minutes * 60_000),
       harness: harnessName(t.harness ?? info.harness),
       model: t.model ? label(t.model) : info.model,
-      project: realProject(info.project) ? info.project : null,
+      project: isProject(info.project) ? info.project : null,
       toolCalls: t.toolCalls,
       tokens: t.tokens,
       subagents: t.starts,
       promptWords: t.wc,
+      click: t.click,
       laterMinutes: round(t.later),
       wallMinutes: round(t.wall),
       pauses: t.pauses,
@@ -1189,7 +1197,7 @@ function tasks(p: Prepared, list: Turn[]) {
       end: clock(b),
       harness: harnessName(topKey(harness) ?? info.harness),
       model: topModel ? label(topModel) : info.model,
-      project: realProject(info.project) ? info.project : null,
+      project: isProject(info.project) ? info.project : null,
       isSubagent: info.isSubagent,
       prompts: inside(p.prompts).length,
       tokens: sum(inside(p.responses).map((x) => x.total)),
@@ -1199,7 +1207,7 @@ function tasks(p: Prepared, list: Turn[]) {
   return {
     gapMinutes: TURN_GAP_MS / 60_000,
     turns: list.length,
-    promptsWithNoActivity: p.prompts.length - list.length,
+    promptsWithNoActivity: p.prompts.length - list.filter((t) => !t.click).length,
     medianMinutes: round(median(minutes), 2),
     meanMinutes: round(list.length ? sum(minutes) / list.length : 0, 2),
     p90Minutes: round(minutes[Math.floor(minutes.length * 0.9)] ?? 0, 2),
@@ -1273,7 +1281,6 @@ function toolStats(p: Prepared) {
     top: top(names, 20),
     shell: top(shell, 20),
     shellTotal,
-    shellPrograms: shell.size,
     mcp: top(mcp, 20),
     mcpServers: mcp.size,
     skills: top(skills, 20),
@@ -1311,7 +1318,7 @@ function code(p: Prepared) {
     if (t.commit) {
       commits++;
       month.commits[t.mo]!++;
-      if (realProject(t.project)) bump(commitsByProject, t.project);
+      if (isProject(t.project)) bump(commitsByProject, t.project);
     }
     if (t.push) {
       pushes++;
@@ -1334,7 +1341,7 @@ function code(p: Prepared) {
   for (const pr of p.prs) {
     if (pr.inYear) month.prs[pr.mo]!++;
     // the project of the session that opened it. when that is not known, the repository name in the link
-    const name = realProject(pr.project) ? pr.project : (pr.url.match(/github\.com\/[^/]+\/([^/]+)\/pull\//)?.[1] ?? null);
+    const name = isProject(pr.project) ? pr.project : (pr.url.match(/github\.com\/[^/]+\/([^/]+)\/pull\//)?.[1] ?? null);
     if (name) bump(prProjects, name);
   }
   return {
@@ -1537,7 +1544,7 @@ function firsts(p: Prepared, era: ReturnType<typeof eras>) {
     harness.set(x.harness, Math.min(harness.get(x.harness) ?? Infinity, x.ts));
   }
   return {
-    prompt: first ? { date: dayKey(first.ts), time: clock(first.ts), harness: harnessName(first.harness), project: realProject(first.project) ? first.project : null } : null,
+    prompt: first ? { date: dayKey(first.ts), time: clock(first.ts), harness: harnessName(first.harness), project: isProject(first.project) ? first.project : null } : null,
     harnesses: [...harness.entries()].sort((a, b) => a[1] - b[1]).map(([id, ts]) => ({ id, name: harnessName(id), date: dayKey(ts) })),
     models: era.modelSpans
       .slice(0, 10)

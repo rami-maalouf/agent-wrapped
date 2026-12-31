@@ -3,26 +3,61 @@ import { Database } from "bun:sqlite";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-/** open a sqlite database read-only. returns null when the file is missing or cannot be opened. */
+/** true when sqlite could not read now but can read later: another process holds a lock or replays the log. */
+export function isBusy(err: unknown): boolean {
+  return /^SQLITE_(BUSY|LOCKED|CANTOPEN|IOERR|PROTOCOL|READONLY)/.test(String((err as { code?: unknown } | null)?.code ?? ""));
+}
+
+const hasLog = (path: string) => (statSync(`${path}-wal`, { throwIfNoEntry: false })?.size ?? 0) > 0;
+
+/**
+ * open a sqlite store of another app for reading. null when there is no store, or when the file
+ * is not a database. throws when the store stays busy, so that the caller can try again: a
+ * store that was not read must never look like an empty one.
+ */
 export function openReadOnly(path: string): Database | null {
   if (!existsSync(path)) return null;
+  for (let attempt = 1; ; attempt++) {
+    let db: Database | undefined;
+    try {
+      db = new Database(path, { readonly: true });
+      // an app that is open can hold a lock for a moment: wait for it
+      db.exec("pragma busy_timeout = 5000");
+      db.exec("pragma query_only = on");
+      // the open is lazy: read once, so a store that cannot be read fails here and not later
+      db.query("select count(*) from sqlite_master").get();
+      return db;
+    } catch (err) {
+      db?.close();
+      // new rows are in the log next to the file until sqlite moves them into it. immutable mode
+      // does not read that log, so with a log present it would drop rows with no error.
+      if (!hasLog(path)) break;
+      if (!isBusy(err)) return null;
+      if (attempt >= 20) throw err;
+      Bun.sleepSync(25 * attempt);
+    }
+  }
+  // some stores refuse a plain read-only open while their app is closed (sqlite wants to
+  // write a lock or journal file). immutable mode reads the file as it is and writes nothing.
   try {
-    const db = new Database(path, { readonly: true });
-    db.exec("pragma query_only = on");
-    // the open is lazy: read once, so a store that cannot be read fails here and not later
+    const db = new Database(`file:${encodeURI(path)}?immutable=1`, { readonly: true });
     db.query("select count(*) from sqlite_master").get();
     return db;
   } catch {
-    // some stores refuse a plain read-only open while their app is closed (sqlite wants to
-    // write a lock or journal file). immutable mode reads the file as it is and writes nothing.
-    try {
-      const db = new Database(`file:${encodeURI(path)}?immutable=1`, { readonly: true });
-      db.query("select count(*) from sqlite_master").get();
-      return db;
-    } catch {
-      return null;
-    }
+    return null;
   }
+}
+
+/** push every item. `list.push(...items)` overflows the stack at about a million items */
+export function append<T>(list: T[], items: Iterable<T>): void {
+  for (const x of items) list.push(x);
+}
+
+/** like openReadOnly, for a store that is one file: a file that is there and cannot be read is an error */
+export function openStore(path: string): Database | null {
+  const db = openReadOnly(path);
+  if (!db && existsSync(path)) throw new Error("the file is there, but it is not a database that can be read");
+  return db;
 }
 
 /** list files under a folder, recursive, that pass the filter. missing folder gives an empty list. */

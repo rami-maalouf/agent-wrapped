@@ -394,7 +394,12 @@ export const collect: Collector = async (ctx: CollectContext): Promise<CollectRe
   // codex writes these databases while it runs, and a read can fail for a moment. try again before giving up
   for (let attempt = 0; statePath && !stateRead && attempt < DB_ATTEMPTS; attempt++) {
     if (attempt > 0) await Bun.sleep(DB_RETRY_MS);
-    const state = openReadOnly(statePath);
+    let state: ReturnType<typeof openReadOnly> = null;
+    try {
+      state = openReadOnly(statePath);
+    } catch {
+      // still busy: the next attempt opens it again
+    }
     if (!state) {
       stateError = "the file could not be opened";
       continue;
@@ -573,7 +578,12 @@ export const collect: Collector = async (ctx: CollectContext): Promise<CollectRe
   let historyError = "";
   for (let attempt = 0; historyPath && !typedItems && attempt < DB_ATTEMPTS; attempt++) {
     if (attempt > 0) await Bun.sleep(DB_RETRY_MS);
-    const history = openReadOnly(historyPath);
+    let history: ReturnType<typeof openReadOnly> = null;
+    try {
+      history = openReadOnly(historyPath);
+    } catch {
+      // still busy: the next attempt opens it again
+    }
     if (!history) {
       historyError = "the file could not be opened";
       continue;

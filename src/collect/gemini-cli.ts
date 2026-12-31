@@ -1,6 +1,7 @@
 // gemini cli: ~/.gemini/tmp/<project>/chats/session-*.jsonl
 // each file starts with a session header line, then holds message lines and
 // `$set` patch lines. replaying them in order gives the session's message list.
+// older versions of the cli write session-*.json: one object with the header and all messages.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -14,7 +15,7 @@ import {
   type ToolKind,
   type ToolRec,
 } from "../types.ts";
-import { countWords, eachJsonLine, summarize, toMs, walk, yearWindow } from "./util.ts";
+import { append, countWords, eachJsonLine, summarize, toMs, walk, yearWindow } from "./util.ts";
 
 const HARNESS = "gemini-cli" as const;
 
@@ -53,7 +54,7 @@ function mcpServer(name: string): string | undefined {
 
 export const collect: Collector = async (ctx) => {
   const root = join(ctx.home, ".gemini", "tmp");
-  const files = walk(root, (p) => /\/chats\/session-[^/]*\.jsonl$/.test(p));
+  const files = walk(root, (p) => /\/chats\/session-[^/]*\.jsonl?$/.test(p));
   if (!files.length) return emptyResult(HARNESS);
 
   const out: CollectResult = { ...emptyResult(HARNESS), found: true };
@@ -74,7 +75,7 @@ export const collect: Collector = async (ctx) => {
   for (const file of files.sort()) {
     let header: any = {};
     let messages: any[] = [];
-    await eachJsonLine(file, (row) => {
+    const read = (row: any) => {
       if (row.$set) {
         // a patch: every key replaces the value in the session state
         if (Array.isArray(row.$set.messages)) messages = [...row.$set.messages];
@@ -85,7 +86,16 @@ export const collect: Collector = async (ctx) => {
       } else if (row.id && row.type) {
         messages.push(row);
       }
-    });
+    };
+    if (file.endsWith(".jsonl")) await eachJsonLine(file, read);
+    else {
+      try {
+        read(JSON.parse(readFileSync(file, "utf8")) ?? {});
+      } catch {
+        // a file that the cli did not finish writing
+        continue;
+      }
+    }
     if (!header.sessionId) continue;
 
     // the last record for a message id wins
@@ -120,7 +130,7 @@ export const collect: Collector = async (ctx) => {
         const attachments = attachmentsOf(m.content);
         prompts.push({ harness: HARNESS, sessionId, ts, text, ...(attachments ? { attachments } : {}) });
       } else if (m.type === "gemini") {
-        // not seen on this machine. mapping follows the gemini cli message record:
+        // written from the gemini cli message record, not from real history:
         // tokens.input is the whole prompt and tokens.cached is the cached part of it
         const tk = m.tokens ?? {};
         const cached = typeof tk.cached === "number" ? tk.cached : undefined;
@@ -167,9 +177,9 @@ export const collect: Collector = async (ctx) => {
       }
       out.sessions.push(session);
     }
-    out.prompts.push(...prompts.filter((p) => inWin(p.ts)));
-    out.responses.push(...responses.filter((r) => inWin(r.ts)));
-    out.tools.push(...tools.filter((t) => inWin(t.ts)));
+    append(out.prompts, prompts.filter((p) => inWin(p.ts)));
+    append(out.responses, responses.filter((r) => inWin(r.ts)));
+    append(out.tools, tools.filter((t) => inWin(t.ts)));
   }
 
   if (hi) out.coverage = { from: lo, to: hi };
@@ -180,7 +190,7 @@ export const collect: Collector = async (ctx) => {
   if (!out.responses.length)
     out.notes.push("The store holds no model response for this window, so there is no model, token or tool data.");
   out.notes.push(
-    "The mapping of model responses (model, tokens, tool calls) follows the Gemini CLI record format and was not checked against local data: this machine has no stored model response.",
+    "The mapping of model responses (model, tokens, tool calls) follows the Gemini CLI record format. It was not checked against real history when this tool was written.",
   );
   return out;
 };

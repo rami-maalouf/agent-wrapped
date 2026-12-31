@@ -11,7 +11,7 @@ import {
   type ToolKind,
   type ToolRec,
 } from "../types.ts";
-import { countWords, openReadOnly, summarize, toMs, yearWindow } from "./util.ts";
+import { countWords, openStore, summarize, toMs, yearWindow } from "./util.ts";
 
 const HARNESS = "devin" as const;
 
@@ -103,7 +103,7 @@ const num = (v: unknown): number | undefined => (typeof v === "number" && Number
 const max = (a: number | undefined, b: number | undefined) => (a === undefined ? b : b === undefined ? a : Math.max(a, b));
 
 export const collect: Collector = async (ctx) => {
-  const db = openReadOnly(join(ctx.home, ".local", "share", "devin", "cli", "sessions.db"));
+  const db = openStore(join(ctx.home, ".local", "share", "devin", "cli", "sessions.db"));
   if (!db) return emptyResult(HARNESS);
 
   const out: CollectResult = { ...emptyResult(HARNESS), found: true };

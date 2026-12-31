@@ -76,8 +76,8 @@ export function mergeT3(input: CollectResult[], t3: T3Result | null): Merged {
     for (const m of t3.userMessages) {
       const h = harnessOfProvider(m.provider);
       if (!h || !hasText(m)) continue;
-      bucket(h).prompts.push({ harness: h, sessionId: sessionId(m.nativeId, m.threadId), ts: m.ts, text: m.text ?? "", digest: m.digest, attachments: m.attachments });
-      stats.promptsFromT3++;
+      bucket(h).prompts.push({ harness: h, sessionId: sessionId(m.nativeId, m.threadId), ts: m.ts, text: m.text ?? "", digest: m.digest, attachments: m.attachments, click: m.click });
+      if (!m.click) stats.promptsFromT3++;
     }
   }
 

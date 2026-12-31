@@ -9,7 +9,7 @@ import {
   type CollectResult,
   type ToolKind,
 } from "../types.ts";
-import { countWords, openReadOnly, summarize, yearWindow } from "./util.ts";
+import { countWords, openStore, summarize, yearWindow } from "./util.ts";
 
 const HARNESS = "opencode" as const;
 
@@ -52,7 +52,7 @@ function parse(json: unknown): any {
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
 export const collect: Collector = async (ctx) => {
-  const db = openReadOnly(join(ctx.home, ".local", "share", "opencode", "opencode.db"));
+  const db = openStore(join(ctx.home, ".local", "share", "opencode", "opencode.db"));
   if (!db) return emptyResult(HARNESS);
 
   const out: CollectResult = { ...emptyResult(HARNESS), found: true };
@@ -204,13 +204,13 @@ export const collect: Collector = async (ctx) => {
 
     if (hi) out.coverage = { from: lo, to: hi };
     ctx.log(`opencode: ${sessions.length} sessions, ${messages.length} messages, ${parts.length} parts`);
-    if (cost > 0) out.notes.push(`The store records a cost of ${cost.toFixed(2)} USD for this window. The contract has no cost field, so it is not returned.`);
+    if (cost > 0) out.notes.push(`The store records a cost of ${cost.toFixed(2)} USD for this window. This page does not use it.`);
     if (unknownTools)
       out.notes.push(`${unknownTools} tool calls had a name that is not an OpenCode tool. They are counted as MCP calls, with the text before the first underscore as the server name.`);
     const tokens = out.responses.reduce((n, r) => n + (r.input ?? 0) + (r.output ?? 0) + (r.cacheRead ?? 0), 0);
     if (out.responses.length && !tokens) out.notes.push("Every stored response has zero tokens (the stored responses ended in an error).");
     out.notes.push(
-      "This machine holds one OpenCode session with no tool call. The tool, subagent and interrupt mapping follows the OpenCode schema and was not checked against local data.",
+      "The tool, subagent and interrupt mapping follows the OpenCode schema. It was not checked against real history when this tool was written.",
     );
   } finally {
     db.close();

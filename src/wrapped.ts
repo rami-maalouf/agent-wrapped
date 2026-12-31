@@ -2,6 +2,11 @@ import type { LabData } from "./aggregate/lab.ts";
 // the shape of wrapped.json: everything the site needs, and nothing raw.
 // no prompt text leaves the aggregator, except single words and very short repeated prompts.
 
+export interface Problem {
+  name: string;
+  why: string;
+}
+
 export interface NameCount {
   name: string;
   n: number;
@@ -51,6 +56,8 @@ export interface Wrapped {
       notes: string[];
     }[];
     demo?: boolean;
+    /** machines and stores that could not be read, so the totals are too low */
+    problems?: Problem[];
   };
   totals: {
     prompts: number;

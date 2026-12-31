@@ -17,7 +17,7 @@ import {
   type ToolKind,
   type ToolRec,
 } from "../types.ts";
-import { countWords, eachJsonLine, openReadOnly, summarize, toMs, walk, yearWindow } from "./util.ts";
+import { countWords, eachJsonLine, isBusy, openReadOnly, summarize, toMs, walk, yearWindow } from "./util.ts";
 
 const HARNESS = "cursor" as const;
 
@@ -333,7 +333,8 @@ function readStore(path: string): StoreData | null {
         if (typeof ok?.linesAdded === "number") data.lines.set(callId, { added: ok.linesAdded, removed: num(ok.linesRemoved) ?? 0 });
       }
     }
-  } catch {
+  } catch (err) {
+    if (isBusy(err)) throw err;
     // a store with a different schema: keep what was read
   } finally {
     db.close();
@@ -370,6 +371,7 @@ export const collect: Collector = async (ctx) => {
     acpEmpty: 0,
     sdkAgents: 0,
     sdkRuns: 0,
+    sdkStoreCalls: 0,
     sdkNoPrompt: 0,
     transcripts: 0,
     transcriptsCovered: 0,
@@ -428,8 +430,14 @@ export const collect: Collector = async (ctx) => {
   // ---- 1. editor ----
   for (const userDir of editorDbs) {
     const db = openReadOnly(join(userDir, "globalStorage", "state.vscdb"));
-    if (!db) continue;
+    if (!db) {
+      // the other cursor stores can still be read
+      out.problems = ["the history of the editor cannot be read"];
+      continue;
+    }
     try {
+      // an editor with no chat yet, or one from before cursor kept chats in this file
+      if (!db.query("select 1 from sqlite_master where name = 'cursorDiskKV'").get()) continue;
       type Header = { start: number; end: number; isSubagent: boolean; type?: string; parent?: string; cwd?: string };
       const headers = new Map<string, Header>();
       const childOf = new Map<string, { id: string; type?: string }>();
@@ -679,12 +687,34 @@ export const collect: Collector = async (ctx) => {
           "select run_id, request_id, agent_id, model, model_params_json, usage_json, created_at, started_at, finished_at, cancelled_at from runs",
         )
         .all() as any[];
-      const mine = new Set<string>();
-      const subagent = new Map<string, boolean>();
+      const mine = new Set<string>(agents.map((a) => a.agent_id).filter((id) => !claimed.has(id)));
+
+      // text and tool calls of each run, from the event stream
+      const text = new Map<string, string[]>();
+      type Call = { agentId: string; runId: string; ts: number; message: any };
+      const calls = new Map<string, Call>();
+      const events = db.query("select run_id, payload_json, created_at from run_events order by run_id, seq");
+      for (const e of events.iterate() as Iterable<any>) {
+        const p = parse(e.payload_json);
+        const m = p?.message;
+        if (!m || !mine.has(p.agentId)) continue;
+        if (m.type === "assistant") {
+          const list = text.get(e.run_id) ?? [];
+          for (const part of Array.isArray(m.message?.content) ? m.message.content : []) {
+            if (typeof part?.text === "string") list.push(part.text);
+          }
+          text.set(e.run_id, list);
+        } else if (m.type === "tool_call" && typeof m.call_id === "string") {
+          // a call is stored when it starts and again when it ends: keep the first time and the last state
+          const known = calls.get(m.call_id);
+          calls.set(m.call_id, { agentId: p.agentId, runId: e.run_id, ts: known?.ts ?? toMs(e.created_at), message: m });
+        }
+      }
+
+      // every read is done. from here on nothing can fail and leave an agent half counted
       for (const a of agents) {
-        if (claimed.has(a.agent_id)) continue;
+        if (!mine.has(a.agent_id)) continue;
         claimed.add(a.agent_id);
-        mine.add(a.agent_id);
         count.sdkAgents++;
         const name = String(a.name ?? "");
         // t3 code names the agent after the thread. a delegated task thread is a subagent
@@ -709,34 +739,11 @@ export const collect: Collector = async (ctx) => {
           if (first && by === "agent") agentSession = true;
           first = false;
         }
-        subagent.set(a.agent_id, agentSession);
         const cwd = str(a.workspace_ref);
         session(a.agent_id, toMs(a.created_at), toMs(a.updated_at), {
           cwd: cwd?.startsWith("file://") ? decodeURIComponent(new URL(cwd).pathname) : cwd,
           isSubagent: agentSession,
         });
-      }
-
-      // text and tool calls of each run, from the event stream
-      const text = new Map<string, string[]>();
-      type Call = { agentId: string; runId: string; ts: number; message: any };
-      const calls = new Map<string, Call>();
-      const events = db.query("select run_id, payload_json, created_at from run_events order by run_id, seq");
-      for (const e of events.iterate() as Iterable<any>) {
-        const p = parse(e.payload_json);
-        const m = p?.message;
-        if (!m || !mine.has(p.agentId)) continue;
-        if (m.type === "assistant") {
-          const list = text.get(e.run_id) ?? [];
-          for (const part of Array.isArray(m.message?.content) ? m.message.content : []) {
-            if (typeof part?.text === "string") list.push(part.text);
-          }
-          text.set(e.run_id, list);
-        } else if (m.type === "tool_call" && typeof m.call_id === "string") {
-          // a call is stored when it starts and again when it ends: keep the first time and the last state
-          const known = calls.get(m.call_id);
-          calls.set(m.call_id, { agentId: p.agentId, runId: e.run_id, ts: known?.ts ?? toMs(e.created_at), message: m });
-        }
       }
 
       const runModel = new Map<string, string | undefined>();
@@ -749,14 +756,14 @@ export const collect: Collector = async (ctx) => {
         see(end);
         const params: any[] = parse(r.model_params_json) ?? [];
         const param = (ids: string[]) => str(params.find((x) => ids.includes(x?.id))?.value);
+        const stored = r.request_id ? sdkStores.get(r.agent_id)?.data.turns.find((t) => t.key === r.request_id) : undefined;
         let model = str(r.model);
         let effort = param(["effort", "reasoning_effort"]);
         if (model && param(["fast"]) === "true") model += "-fast";
         if (!model || model === "default") {
           // the run does not name the model: the stored messages of this request do
-          const turn = sdkStores.get(r.agent_id)?.data.turns.find((t) => t.key === r.request_id);
-          if (turn?.model) {
-            const split = splitEffort(turn.model);
+          if (stored?.model) {
+            const split = splitEffort(stored.model);
             model = split.model;
             effort ??= split.effort;
           }
@@ -780,7 +787,7 @@ export const collect: Collector = async (ctx) => {
             cacheWrite: num(usage.cacheWriteTokens),
             reasoning: num(usage.reasoningTokens),
             durationMs: end > start ? end - start : undefined,
-            textWords: countWords((text.get(r.run_id) ?? []).join("")),
+            textWords: text.has(r.run_id) ? countWords(text.get(r.run_id)!.join("")) : stored?.words,
           });
         }
         const cancelled = toMs(r.cancelled_at);
@@ -794,7 +801,35 @@ export const collect: Collector = async (ctx) => {
         const error = result?.status === "error" || (m.kind === "shell" && typeof exit === "number" && exit !== 0);
         tool(c.agentId, c.ts, m, error ? { error: true } : {}, runModel.get(c.runId));
       }
-    } catch {
+      // newer cursor versions keep no event stream, and older ones keep a part of it. the messages
+      // of the same agent hold every call, under the same call id: add the calls that are missing
+      const runByRequest = new Map<string, any>(runs.filter((r) => r.request_id).map((r) => [r.request_id, r]));
+      for (const id of mine) {
+        const store = sdkStores.get(id)?.data;
+        for (const t of store?.turns ?? []) {
+          const run = runByRequest.get(t.key);
+          const ts = (run && (toMs(run.started_at) || toMs(run.created_at))) || t.ts;
+          for (const c of t.calls) {
+            if (calls.has(c.id)) continue;
+            see(ts);
+            count.sdkStoreCalls++;
+            const m = mapTool(c.name, c.args);
+            const lines = m.kind === "edit" ? store!.lines.get(c.id) : undefined;
+            tool(
+              id,
+              ts,
+              m,
+              {
+                ...(store!.failed.has(c.id) ? { error: true } : {}),
+                ...(lines ? { linesAdded: lines.added, linesRemoved: lines.removed } : {}),
+              },
+              (run && runModel.get(run.run_id)) ?? t.model,
+            );
+          }
+        }
+      }
+    } catch (err) {
+      if (isBusy(err)) throw err;
       // an index with a different schema: its agents fall back to the store or the transcript
     } finally {
       db.close();
@@ -849,6 +884,8 @@ export const collect: Collector = async (ctx) => {
   }
   ctx.log(`cursor transcripts: ${count.transcriptsRead} read, ${count.transcriptsCovered} already in another store`);
 
+  // "default" is a choice in the menu and not the name of a model
+  for (const r of out.responses) if (r.model === "default") r.model = undefined;
   if (hi) out.coverage = { from: lo, to: hi };
   out.notes.push(
     `One session is read from one store only, in this order: editor store (${count.composers} composers), store.db files (${count.chats} CLI chats, ${count.acp} ACP sessions), SDK run index (${count.sdkAgents} agents), transcript files (${count.transcriptsRead}). ${count.transcriptsCovered} of ${count.transcripts} transcript files repeat a session from another store and are not read.`,
@@ -862,6 +899,10 @@ export const collect: Collector = async (ctx) => {
   out.notes.push(
     "Messages in store.db files have no time. A prompt uses the time that is written inside it (one minute steps). The response and the tool calls of that turn use the same time. The session end is the time of the last prompt, or the time in meta.json when it exists.",
   );
+  if (count.sdkStoreCalls)
+    out.notes.push(
+      `${count.sdkStoreCalls} tool calls of SDK runs are not in the run index. They come from the stored messages of the same agent and use the start time of the run.`,
+    );
   if (count.transcriptsRead)
     out.notes.push(
       "Transcript rows have no time. The session uses the creation time and the last change time of the file. The rows are spread in order between those two times.",
@@ -883,7 +924,7 @@ export const collect: Collector = async (ctx) => {
     "A brief that an agent wrote with no marker looks the same as a human prompt in these stores. Use the T3 collector's child threads to remove those prompts.",
   );
   out.notes.push(
-    'The model "default" means that Cursor selected the model and the store does not name it. A model id with an effort suffix (for example -high) has the suffix moved to the effort field.',
+    'The model "default" means that Cursor selected the model. When the store does not name that model, the response has no model. A model id with an effort suffix (for example -high) has the suffix moved to the effort field.',
   );
   if (count.sdkNoPrompt) out.notes.push(`${count.sdkNoPrompt} SDK runs have no stored prompt text. They are counted as responses with no prompt.`);
   out.notes.push("Interrupts are known only for SDK runs (cancelled runs). No store has pull request records. Line counts exist only for edits in store.db files.");

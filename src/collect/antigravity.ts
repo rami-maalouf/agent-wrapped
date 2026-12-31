@@ -14,7 +14,7 @@ import {
   type ToolKind,
   type ToolRec,
 } from "../types.ts";
-import { countWords, eachJsonLine, openReadOnly, summarize, toMs, yearWindow } from "./util.ts";
+import { countWords, eachJsonLine, isBusy, openReadOnly, summarize, toMs, yearWindow } from "./util.ts";
 
 const HARNESS = "antigravity" as const;
 
@@ -134,7 +134,8 @@ function readSummaries(root: string): Map<string, Summary> {
       }
       out.set(r.conversation_id, { cwd, parent: str(r.parent_conversation_id) });
     }
-  } catch {
+  } catch (err) {
+    if (isBusy(err)) throw err;
     // an older store without these columns: sessions get no cwd
   } finally {
     db.close();

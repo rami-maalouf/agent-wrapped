@@ -86,6 +86,8 @@ export interface PromptRec {
   digest?: PromptDigest;
   /** count of images or files attached to this prompt */
   attachments?: number;
+  /** the human clicked an answer that the agent offered. it is not a prompt, but it starts a run */
+  click?: boolean;
 }
 
 /** one model response (one api call or one turn, whichever the store records). tokens deduped per response. */
@@ -187,6 +189,8 @@ export interface CollectResult {
   prs: PrRec[];
   /** plain-english caveats for the methods page, e.g. "transcripts before july were pruned" */
   notes: string[];
+  /** parts of the store that could not be read, so the counts are too low */
+  problems?: string[];
 }
 
 export type Collector = (ctx: CollectContext) => Promise<CollectResult>;
@@ -268,7 +272,7 @@ export interface T3Result {
    * messages the human typed into t3. for sessions that t3 started, these are the source of
    * prompts: native transcripts of those sessions hold t3's wrappers and may be pruned.
    */
-  userMessages: { threadId: string; ts: number; chars: number; text?: string; digest?: PromptDigest; provider?: string; nativeId?: string; attachments?: number }[];
+  userMessages: { threadId: string; ts: number; chars: number; text?: string; digest?: PromptDigest; provider?: string; nativeId?: string; attachments?: number; click?: boolean }[];
   /**
    * t3's own copy of model turns, tool calls and interruptions. the aggregator uses a record only
    * when the native store no longer has that session (native stores prune old transcripts).

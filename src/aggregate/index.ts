@@ -41,6 +41,12 @@ function top(map: Map<string, number>, n: number): NameCount[] {
 const bump = (map: Map<string, number>, key: string, by = 1) => map.set(key, (map.get(key) ?? 0) + by);
 
 // --- project names -----------------------------------------------------------
+// names that a folder or a tool gives to work that has no project: the home folder, the root of the
+// disk, and the scratch folder of t3 code, which t3 lists as a project with the title "No project".
+// the check is by name, because an export from another machine holds names and no paths.
+const NOT_PROJECTS = new Set(["~", "/", "no project"]);
+export const isProject = (name: string | null | undefined): name is string => !!name && !NOT_PROJECTS.has(name.trim().toLowerCase());
+
 // a cwd becomes a project name: the main repo's folder name, also for worktrees.
 const projectCache = new Map<string, string>();
 function projectOf(cwd: string | undefined, home: string): string | null {
@@ -194,6 +200,7 @@ export function aggregate(input: AggregateInput): Wrapped {
 
   for (const r of results) {
     for (const p of r.prompts) {
+      if (p.click) continue;
       const dg = p.digest ?? digestPrompt(p.text ?? "");
       if (dg.builtin) continue;
       prompts++;
@@ -220,7 +227,7 @@ export function aggregate(input: AggregateInput): Wrapped {
       }
       touch(p.harness, p.sessionId, p.ts);
       const project = sessionProject.get(k) ?? t3Thread.get(t3Native.get(p.sessionId) ?? "")?.project;
-      if (project) {
+      if (isProject(project)) {
         bump(projPrompts, project);
         if (!projSessions.has(project)) projSessions.set(project, new Set());
         projSessions.get(project)!.add(k);

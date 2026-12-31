@@ -7,6 +7,8 @@
 // lines and no file paths.
 import { projectResolver } from "./aggregate/index.ts";
 import { digestPrompt, digestShell } from "./aggregate/digest.ts";
+import { append } from "./collect/util.ts";
+import type { Problem } from "./wrapped.ts";
 import type { CollectResult, Harness, T3Result, T3Tool, ToolRec } from "./types.ts";
 
 export const BUNDLE_FORMAT = 1;
@@ -30,6 +32,8 @@ export interface Bundle {
   exportedAt: number;
   results: CollectResult[];
   t3: T3Result | null;
+  /** stores on that machine that could not be read. older versions do not write it */
+  problems?: Problem[];
 }
 
 const pathKey = (path: string) => Bun.hash(path).toString(36);
@@ -68,9 +72,10 @@ export function reduce(results: CollectResult[], t3: T3Result | null, home: stri
   };
 }
 
-export function makeBundle(input: { results: CollectResult[]; t3: T3Result | null; home: string; machine: MachineInfo; tool: string; year: number; from: number; to: number }): Bundle {
+export function makeBundle(input: { results: CollectResult[]; t3: T3Result | null; problems: Problem[]; home: string; machine: MachineInfo; tool: string; year: number; from: number; to: number }): Bundle {
   const reduced = reduce(input.results, input.t3, input.home);
-  return { format: BUNDLE_FORMAT, tool: input.tool, machine: input.machine, year: input.year, from: input.from, to: input.to, exportedAt: Date.now(), ...reduced };
+  const problems = input.problems.map((p) => ({ name: p.name, why: p.why.replaceAll(input.home, "~") }));
+  return { format: BUNDLE_FORMAT, tool: input.tool, machine: input.machine, year: input.year, from: input.from, to: input.to, exportedAt: Date.now(), ...reduced, problems };
 }
 
 /** the bytes of a bundle file: gzip of json */
@@ -222,7 +227,7 @@ export function combine(bundles: Bundle[], from: number, to: number): Combined {
       out.subagents.push(s);
     }
     for (const k of subs) seenSubs.add(k);
-    out.prs.push(...x.prs.filter((p) => mine(p.threadId)));
+    append(out.prs, x.prs.filter((p) => mine(p.threadId)));
     // schedules have no ids. a store that brings no new thread is a copy, so its schedules are known
     if (newThreads > 0 || x.threads.length === 0) {
       out.schedules.total += x.schedules.total;
@@ -234,10 +239,10 @@ export function combine(bundles: Bundle[], from: number, to: number): Combined {
       seenNative.add(n.nativeId);
       out.nativeSessions.push(n);
     }
-    out.userMessages.push(...x.userMessages.filter((m) => mine(m.threadId) && inWindow(m)));
-    out.turns!.push(...(x.turns ?? []).filter((m) => mine(m.threadId) && inWindow(m)));
-    out.tools!.push(...(x.tools ?? []).filter((m) => mine(m.threadId) && inWindow(m)));
-    out.interrupts!.push(...(x.interrupts ?? []).filter((m) => mine(m.threadId) && inWindow(m)));
+    append(out.userMessages, x.userMessages.filter((m) => mine(m.threadId) && inWindow(m)));
+    append(out.turns!, (x.turns ?? []).filter((m) => mine(m.threadId) && inWindow(m)));
+    append(out.tools!, (x.tools ?? []).filter((m) => mine(m.threadId) && inWindow(m)));
+    append(out.interrupts!, (x.interrupts ?? []).filter((m) => mine(m.threadId) && inWindow(m)));
   });
   // a session that only t3 knows belongs to the machine of that t3 store. the native store's
   // machine was set above and stays.
