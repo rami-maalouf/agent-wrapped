@@ -237,7 +237,9 @@ if (command === "export") {
     log(`\nsent the counts of "${machine.name}" to ${target} with tailscale. no file was written here.`);
     log(`on ${target}: agent-wrapped --year ${year} --inbox`);
   } else if (out === "-") {
-    process.stdout.write(frameBundle(bundle));
+    // the export is larger than a pipe holds, and process.exit drops what is still waiting. wait until
+    // the reader has all of it.
+    await Bun.write(Bun.stdout, frameBundle(bundle));
   } else {
     const file = resolve(out);
     writeFileSync(file, encodeBundle(bundle));
