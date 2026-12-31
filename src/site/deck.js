@@ -11,8 +11,28 @@
     "GPT-5.3 Codex": "#5E7396", "GPT-5.4": "#86A3CC", "GPT-5.5": "#4C7DF0", "GPT-5.6 Sol": "#8F82FF", "GPT-6 Astra": "#35C9E8",
     "GPT-6.1 Sol": "#2F93E6", "GPT-6.2 Astra": "#A4EEF6", "GPT-6.2 Sol": "#6CB8FF", "GPT-6 Sol": "#5A8FBF",
     "Opus 4.8": "#B8693F", "Fable 5": "#F0A35A", "Opus 5.5": "#FF7B2E", "Fable 5.2": "#FFD08A", "Opus 5": "#D98A5A",
+    "GPT-6.3 Astra": "#2BD9B4", "Opus 5.6": "#F2542D",
   };
-  const mcol = (label, vendor) => MC[label] || (vendor === "Anthropic" ? "#C77B4A" : vendor === "OpenAI" ? "#4A6C96" : "#5A6675");
+  // a model that is not in the list gets a color of its vendor's family, in the order of its tokens
+  const FAMILY = {
+    Anthropic: ["#C77B4A", "#E8B88F", "#9C5A34", "#F0C9A6"],
+    OpenAI: ["#4A6C96", "#7FA0C9", "#33567F", "#A9C3E3"],
+    Google: ["#4FB783", "#A5DDB4", "#2F8A64", "#CDE9B8"],
+    xAI: ["#9C8FD0", "#CBC2EC", "#7264AC", "#E0DAF5"],
+    "": ["#5A6675", "#8A97A6", "#434E5B", "#AAB5C1"],
+  };
+  const given = {};
+  const paint = (d) => {
+    const next = {};
+    for (const m of ((d.lab || {}).tokens || {}).byModel || []) {
+      if (MC[m.label]) continue;
+      const family = FAMILY[m.vendor] ? m.vendor : "";
+      const i = next[family] || 0;
+      next[family] = i + 1;
+      given[m.label] = FAMILY[family][i % 4];
+    }
+  };
+  const mcol = (label, vendor) => MC[label] || given[label] || (FAMILY[vendor] || FAMILY[""])[0];
   const vcol = (vendor) => (vendor === "Anthropic" ? C.an : vendor === "OpenAI" ? C.oa : C.dim);
 
   const esc = AW.esc;
@@ -44,10 +64,10 @@
   // one stand-in letter for each project name when names are hidden
   const namer = (o) => {
     const seen = new Map();
-    return (name) => {
-      if (name == null || name === "") return "no project";
+    // max = the most letters that fit in the place of the name
+    return (name, max = 34) => {
       if (!seen.has(name)) seen.set(name, seen.size);
-      return AW.project(name, seen.get(name), o);
+      return AW.project(clip(String(name), max), seen.get(name), o);
     };
   };
 
@@ -62,6 +82,8 @@
     `<div class="rd"><div class="kk">${kk}</div><div class="fg" style="font-size:${size}px">${fig}${un ? `<span class="un">${un}</span>` : ""}</div><p class="ln">${line}</p></div>`;
   const pn = (label, right, body, style = "") =>
     `<section class="pn" style="${style}"><div class="pl"><span>${label}</span><span class="pr">${right || ""}</span></div>${body}</section>`;
+  // 1 -> "prompt", 2 -> "prompts"
+  const pl = (n, word) => (Number(n) === 1 ? word : word + "s");
   const tile = (label, fig, sub, cls = "") => `<div class="tl"><div class="tl-l">${label}</div><div class="tl-f ${cls}">${fig}</div><div class="tl-s">${sub}</div></div>`;
 
   // twelve bars, one for each month. the largest month is full strength
@@ -189,7 +211,7 @@
 .aw-telemetry-2 .hd b{color:var(--ink);font-weight:500}
 .aw-telemetry-2 .rd{margin-top:6px}
 .aw-telemetry-2 .kk{font-size:22px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);white-space:nowrap}
-.aw-telemetry-2 .fg{font-weight:600;line-height:.98;letter-spacing:-.045em;color:var(--ink);margin:6px 0 10px -6px;white-space:nowrap;display:flex;align-items:baseline}
+.aw-telemetry-2 .fg{font-weight:600;line-height:.98;letter-spacing:-.045em;color:var(--ink);margin:6px 0 26px -6px;white-space:nowrap;display:flex;align-items:baseline}
 .aw-telemetry-2 .fg .un{font-family:'Saira',sans-serif;font-stretch:87.5%;font-size:38px;line-height:1.08;font-weight:500;letter-spacing:0;color:var(--soft);margin:0 0 .72em 26px;white-space:normal;align-self:flex-end}
 .aw-telemetry-2 .fg .pre{font-size:.2em;line-height:1.12;font-weight:500;letter-spacing:.04em;color:var(--dim);margin:0 16px 0 6px;align-self:center}
 .aw-telemetry-2 .fg .to{display:inline-block;width:.5em;height:.07em;background:var(--you);margin:0 .14em;align-self:center;position:relative}
@@ -247,7 +269,7 @@
       also: ["rhythm", "where"],
       title: "Year overview",
       metrics: ["prompts", "active days", "prompts and tokens for each day", "top model each week", "top 8 models by share of tokens", "top projects by week"],
-      method: "A prompt is one message that you typed; slash commands are not counted. Tokens are input, output, cache reads and cache writes. All numbers are from this machine and end on the last day with a record. Early in the year some stores hold prompts but no token counts, so the token bars start later. The band under the strip is the model with the most tokens in each week; its run of weeks is one reign. Model shares are of all tokens with a model name.",
+      method: "A prompt is one message that you typed; slash commands are not counted. Tokens are input, output, cache reads and cache writes. The numbers end on the last day with a record. Early in the year some stores hold prompts but no token counts, so the token bars start later. The band under the strip is the model with the most tokens in each week; its run of weeks is one reign. Model shares are of all tokens with a model name.",
       render(d, o) {
         const L = d.lab;
         const R = L.rhythm;
@@ -268,7 +290,7 @@
         const bt = R.biggestDaysByTokens[0];
         if (bp) {
           const x = doy(bp.date) * S.dx + S.dx * 0.36;
-          g += dot(x, base - up, 5, C.hot) + (x < 400 ? ln(x, base - up, x + 10, 36, C.hot, 1.5) + tx(Math.max(x + 16, 140), 38, `${AW.date(bp.date)} · ${AW.n(bp.prompts)} prompts`, "h") : ln(x, base - up, x - 10, 36, C.hot, 1.5) + tx(x - 16, 38, `${AW.date(bp.date)} · ${AW.n(bp.prompts)} prompts`, "h e"));
+          g += dot(x, base - up, 5, C.hot) + (x < 400 ? ln(x, base - up, x + 10, 36, C.hot, 1.5) + tx(Math.max(x + 16, 140), 38, `${AW.date(bp.date)} · ${AW.n(bp.prompts)} ${pl(bp.prompts, "prompt")}`, "h") : ln(x, base - up, x - 10, 36, C.hot, 1.5) + tx(x - 16, 38, `${AW.date(bp.date)} · ${AW.n(bp.prompts)} prompts`, "h e"));
         }
         if (bt) {
           const x = doy(bt.date) * S.dx + S.dx * 0.36;
@@ -297,7 +319,7 @@
         for (let m = 0; m < 12; m++) q += ln(262 + (monthStart(yr, m) / 7) * 7.6, 32, 262 + (monthStart(yr, m) / 7) * 7.6, 32 + list.length * 50, C.grid);
         list.forEach((p, i) => {
           const y = 34 + i * 50;
-          q += tx(0, y + 36, pj(p.name), "i s26");
+          q += tx(0, y + 36, pj(p.name, 19), "i s26");
           p.weeklyPrompts.forEach((v, k) => {
             if (v > 0) q += rc(262 + k * 7.6, y + 44 - Math.max(1.5, (v / wmax) * 40), 5.6, Math.max(1.5, (v / wmax) * 40), C.you);
           });
@@ -307,7 +329,7 @@
 
         const perDay = Math.round(d.totals.prompts / Math.max(1, R.activeDays));
         const body =
-          head("Prompts you typed", AW.n(d.totals.prompts), "", `That is <b class="y">${perDay} prompts</b> on each of your <b>${AW.n(R.activeDays)} active days</b>.`, 228) +
+          head("Prompts you typed", AW.n(d.totals.prompts), "", `That is <b class="y">${perDay} ${pl(perDay, "prompt")}</b> on ${R.activeDays === 1 ? "your <b>one active day</b>" : `each of your <b>${AW.n(R.activeDays)} active days</b>`}.`, 196) +
           strip +
           tiles +
           where;
@@ -329,20 +351,25 @@
         const T = L.tokens;
         // tokens against the list price, by model
         const cost = new Map(K.byModel.map((m) => [m.id, m]));
-        const rows = T.byModel.slice(0, 8).map((m) => ({ label: m.label, vendor: m.vendor, ts: m.share, us: ((cost.get(m.id) || {}).usd || 0) / (K.usd || 1), usd: (cost.get(m.id) || {}).usd || 0 }));
-        rows.push({ label: "all others", vendor: "", ts: Math.max(0, 1 - AW.sum(rows.map((r) => r.ts))), usd: Math.max(0, K.usd - AW.sum(rows.map((r) => r.usd))), us: 0, other: true });
+        const rows = T.byModel.slice(0, 8).map((m) => ({ label: m.label, vendor: m.vendor, priced: cost.has(m.id), ts: m.share, us: ((cost.get(m.id) || {}).usd || 0) / (K.usd || 1), usd: (cost.get(m.id) || {}).usd || 0 }));
+        rows.push({ label: "all others", vendor: "", priced: T.byModel.slice(8).some((m) => cost.has(m.id)), ts: Math.max(0, 1 - AW.sum(rows.map((r) => r.ts))), usd: Math.max(0, K.usd - AW.sum(rows.map((r) => r.usd))), us: 0, other: true });
         rows[rows.length - 1].us = rows[rows.length - 1].usd / (K.usd || 1);
+        if (T.byModel.length <= 8 && rows[rows.length - 1].ts < 0.0005) rows.pop();
         const smax = Math.max(AW.max(rows.map((r) => r.ts)), AW.max(rows.map((r) => r.us))) || 1;
         const bw = 250;
         const rp = 56;
         let g = tx(206, 22, "TOKENS", "m f") + tx(552, 22, "LIST PRICE", "m f");
-        const flip = rows.filter((r) => !r.other).sort((a, b) => b.us - b.ts - (a.us - a.ts))[0];
+        const flip = rows.filter((r) => !r.other && r.priced && r.us > r.ts).sort((a, b) => b.us - b.ts - (a.us - a.ts))[0];
         rows.forEach((r, i) => {
           const y = 34 + i * rp;
           const col = r.other ? C.slate : mcol(r.label, r.vendor);
           g += tx(0, y + 36, esc(r.label), r.other ? "s26" : "i s26");
           g += rc(206, y + 10, Math.max(2, (r.ts / smax) * bw), 34, col) + tx(206 + (r.ts / smax) * bw + 10, y + 36, AW.pct(r.ts), "m so s24");
           const hot = r === flip;
+          if (!r.priced) {
+            if (r.ts > 0) g += tx(552, y + 36, "no public price", "f s24");
+            return;
+          }
           g += rc(552, y + 10, Math.max(2, (r.us / smax) * bw), 34, col) + tx(552 + (r.us / smax) * bw + 10, y + 36, `${AW.usd(r.usd)}`, hot ? "m h b s24" : "m so s24");
         });
         if (flip) {
@@ -360,7 +387,7 @@
         const mag = Math.pow(10, Math.floor(Math.log10(tmx / 3)));
         const gstep = [1, 2, 5, 10].map((k) => k * mag).find((v) => tmx / v <= 4.5) || mag * 10;
         const top = Math.ceil(tmx / gstep) * gstep;
-        const x0 = 76;
+        const x0 = 100;
         const cw = (W - x0) / 12;
         const yb = 588;
         const ph = 564;
@@ -390,7 +417,9 @@
         const byMonth = pn("Tokens by month", "", `<div class="lg">${key}<i style="background:${C.slate}"></i>other</div>` + svg(W, yb + 164, m));
 
         const body =
-          head("At API list prices", `<span class="pre">AT<br>LEAST</span>${AW.usd(K.usd)}`, "", `For <b class="a">${AW.short(T.total)} tokens</b>. An estimate, not your bill.`, 190) +
+          (K.byModel.length
+            ? head("At API list prices", `<span class="pre">AT<br>LEAST</span>${AW.usd(K.usd)}`, "", `For <b class="a">${AW.short(T.total)} tokens</b>. An estimate, not your bill.`, 174)
+            : head("Tokens", AW.short(T.total), "", T.total ? "None of these models has a public price." : "The history here holds no token counts.", 190)) +
           byModel +
           byMonth;
         return frame(d, 2, "Burn", body);
@@ -550,7 +579,7 @@
           (t
             ? `<div class="rd"><div class="kk">Top model</div>
             <div class="fg" style="font-size:190px">${AW.pct(t.share)}<span class="un"><b style="display:block;font-size:92px;line-height:.9;font-weight:700;font-stretch:75%;color:${mcol(t.label, t.vendor)};text-transform:uppercase;white-space:nowrap">${esc(t.label)}</b>of all tokens</span></div>
-            <p class="ln">${ts ? `<b>${ts.activeWeeks} weeks</b> of use were enough to pass every other model.` : ""}</p></div>`
+            <p class="ln">${ts ? `<b>${ts.activeWeeks} ${pl(ts.activeWeeks, "week")}</b> of use ${ts.activeWeeks === 1 ? "was" : "were"} enough to pass every other model.` : ""}</p></div>`
             : "") +
           harness +
           mass +
@@ -566,7 +595,7 @@
       also: [],
       title: "Projects and machines",
       metrics: ["projects", "the most demanding project", "top 10 projects: weeks, prompts, tokens, tokens per prompt against your average, active days, top model", "machines: share of tokens, prompts, active days"],
-      method: "A project is the git repository or the folder that a session ran in. The strip of a project is the year, with a mark for each week with a prompt, brighter for more prompts. Tokens include the agents that worked below the project. Per prompt is the project's tokens divided by its prompts, against the same number for the whole year: 3× means one prompt in this project used three times the tokens of your average prompt. The most demanding project is the one with the most tokens. Machines are counted in a separate build of all your machines, so their numbers do not add to the other numbers.",
+      method: "A project is the git repository or the folder that a session ran in. The strip of a project is the year, with a mark for each week with a prompt, brighter for more prompts. Tokens include the agents that worked below the project. Per prompt is the project's tokens divided by its prompts, against the same number for the whole year: 3× means one prompt in this project used three times the tokens of your average prompt. The most demanding project is the one with the most tokens. Work with no project (in the home folder or in a scratch folder) counts in every total, but not here. With more than one machine, every number in these cards is the sum of all of them, and the share of a machine is its share of the tokens.",
       render(d, o) {
         const L = d.lab;
         const P = L.projects;
@@ -588,8 +617,8 @@
           const y = 34 + i * rp;
           const isHot = hot && p.name === hot.name;
           g += ln(0, y + 0.5, W, y + 0.5, C.grid);
-          g += tx(0, y + 42, String(i + 1), "m f") + tx(40, y + 42, pj(p.name), isHot ? "h b s26" : "i b s26");
-          g += tx(40, y + 70, `${AW.n(p.activeDays)} days · ${esc(clip(p.topModel || "", 15))}`, "");
+          g += tx(0, y + 42, String(i + 1), "m f") + tx(40, y + 42, pj(p.name, 19), isHot ? "h b s26" : "i b s26");
+          g += tx(40, y + 70, `${AW.n(p.activeDays)} ${pl(p.activeDays, "day")} · ${esc(clip(p.topModel || "", 15))}`, "");
           const mx = AW.max(p.weeklyPrompts) || 1;
           g += ln(sx, y + 64.5, sx + swd, y + 64.5, C.ln);
           p.weeklyPrompts.forEach((v, k) => {
@@ -599,7 +628,7 @@
           g += tx(640, y + 50, AW.n(p.prompts), "m y e s26") + tx(770, y + 50, AW.short(p.tokens), "m e s26 " + (isHot ? "h b" : "a"));
           g += tx(W, y + 50, times(per), "m e s30 " + (isHot ? "h b" : per >= 1 ? "i b" : "f"));
         });
-        const table = pn(`Top ${list.length} projects`, `per prompt: tokens against your average prompt`, svg(W, 34 + list.length * rp + 2, g));
+        const table = pn(list.length > 1 ? `Top ${list.length} projects` : "Projects", `per prompt: tokens against your average prompt`, svg(W, 34 + list.length * rp + 2, g));
 
         // machines, as big shares
         const ms = (d.machines || []).slice(0, 4);
@@ -623,7 +652,7 @@
           mach = pn(`<b>${ms.length}</b> machines`, "share of tokens", svg(W, 16, b) + `<div style="display:flex;margin-top:10px">${cols}</div>`);
         }
         const body =
-          head("Where the work went", AW.n(P.projectCount), "projects", hot ? `The most demanding was <b class="h">${hotName}</b>: ${AW.pct(hot.prompts / Math.max(1, d.totals.prompts))} of the prompts, ${AW.pct(hot.tokens / L.tokens.total)} of the tokens.` : "", 228) +
+          head("Where the work went", AW.n(P.projectCount), pl(P.projectCount, "project"), hot ? `The most demanding was <b class="h">${hotName}</b>: ${AW.pct(hot.prompts / Math.max(1, d.totals.prompts))} of the prompts, ${AW.pct(hot.tokens / L.tokens.total)} of the tokens.` : "", 228) +
           table +
           mach;
         return frame(d, 4, "Projects", body);
@@ -663,7 +692,8 @@
           g += rc(xa, 46, xb - xa - 2, yb - 46, k === 3 ? "#0D1726" : k % 2 ? "#0B121A" : "#0E1620") + rc(xa, 0, xb - xa - 2, 34, k === 3 ? "#16223A" : C.cell);
           g += tx((xa + xb) / 2, 25, name, "m c " + (k === 3 ? "so" : "f"));
         });
-        for (let v = 0.02; v <= ymax + 1e-9; v += 0.02) g += ln(x0, Y(v), W, Y(v), C.grid) + tx(x0 - 10, Y(v) + 8, `${Math.round(v * 100)}%`, "m f e");
+        const tick = [0.02, 0.05, 0.1, 0.2].find((k) => ymax / k <= 6.5) || 0.25;
+        for (let v = tick; v <= ymax + 1e-9; v += tick) g += ln(x0, Y(v), W, Y(v), C.grid) + tx(x0 - 10, Y(v) + 8, `${Math.round(v * 100)}%`, "m f e");
         const step = (vals) => vals.map((v, j) => `${j ? "L" : "M"}${r1(x0 + j * sw)},${r1(Y(v))}H${r1(x0 + (j + 1) * sw)}`).join("");
         g += `<path d="${step(ts)}V${yb}H${x0}Z" fill="${C.ag}" opacity=".13"/><path d="${step(ps)}V${yb}H${x0}Z" fill="${C.you}" opacity=".13"/>`;
         g += `<path d="${step(ts)}" fill="none" stroke="${C.ag}" stroke-width="3" stroke-linejoin="round"/><path d="${step(ps)}" fill="none" stroke="${C.you}" stroke-width="3" stroke-linejoin="round"/>`;
@@ -678,8 +708,12 @@
         const ht = R.peakHours.tokens;
         const jp = order.indexOf(hp);
         const jt = order.indexOf(ht);
-        g += dot(x0 + (jp + 0.5) * sw, Y(ps[jp]), 6, C.hot) + tx(x0 + (jp + 0.5) * sw, Y(ps[jp]) - 16, hourName(hp), "h c b halo");
-        if (ht !== hp) g += dot(x0 + (jt + 0.5) * sw, Y(ts[jt]), 6, C.hot) + tx(x0 + (jt + 0.5) * sw, Y(ts[jt]) - 16, hourName(ht), "h c b halo");
+        // two names that are close go to the two sides of their dots
+        const near = ht !== hp && Math.abs(jp - jt) < 3;
+        const peakAt = (j, v, h, left) =>
+          dot(x0 + (j + 0.5) * sw, Y(v), 6, C.hot) + tx(x0 + (j + 0.5) * sw + (near ? (left ? -4 : 4) : 0), Y(v) - 16, hourName(h), `h ${near ? (left ? "e" : "") : "c"} b halo`);
+        g += peakAt(jp, ps[jp], hp, jp < jt);
+        if (ht !== hp) g += peakAt(jt, ts[jt], ht, jt < jp);
         // the typical day, on the same hour axis
         const mx = (min) => x0 + ((min / 60 - h0 + 24) % 24) * sw;
         const xa = mx(R.firstPrompt.minutes);
@@ -755,7 +789,7 @@
             : `<b class="y">You</b> peak at <b>${hourName(hp)}</b>; <b class="a">the agents</b> ${flat ? "are as busy at" : "peak at"} <b>${hourName(ht)}</b>.`;
         const body =
           `<div class="rd"><div class="kk">Your typical day</div>
-            <div class="fg" style="font-size:150px">${t12(R.firstPrompt.time)[0]}<span class="ap">${t12(R.firstPrompt.time)[1]}</span><i class="to"></i>${t12(R.lastPrompt.time)[0]}<span class="ap">${t12(R.lastPrompt.time)[1]}</span></div>
+            <div class="fg" style="font-size:${t12(R.firstPrompt.time)[0].length + t12(R.lastPrompt.time)[0].length > 9 ? 138 : 150}px;margin-bottom:8px">${t12(R.firstPrompt.time)[0]}<span class="ap">${t12(R.firstPrompt.time)[1]}</span><i class="to"></i>${t12(R.lastPrompt.time)[0]}<span class="ap">${t12(R.lastPrompt.time)[1]}</span></div>
             <p class="ln">${line}</p></div>` +
           clock +
           grids +
@@ -899,7 +933,7 @@
       also: [],
       title: "The endurance panel",
       metrics: ["longest run", "how many runs lasted longer than x", "top six runs with details", "hours of agent work with no human input", "stops by hand"],
-      method: "A run starts at a prompt and ends at the first silence of more than 15 minutes, so an idle open session adds nothing. The agents below a session count in its tool calls. The chart shows how many runs lasted longer than each length, on two logarithmic scales. Hours that the agents worked alone are the sum of all runs. A stop by hand is you stopping an agent in the middle of a run.",
+      method: "A run starts at a prompt, or at an answer that you clicked, and ends at the first silence of more than 15 minutes, so an idle open session adds nothing. The agents below a session count in its tool calls. The chart shows how many runs lasted longer than each length, on two logarithmic scales. Hours that the agents worked alone are the sum of all runs. A stop by hand is you stopping an agent in the middle of a run.",
       render(d, o) {
         const L = d.lab;
         const T = L.tasks;
@@ -915,12 +949,12 @@
         const xmax = Math.max(700, top[0].minutes * 1.25);
         const ymin = 0.35;
         const ymax = Math.max(10000, T.turns * 1.25);
-        const X = (m) => x0 + (Math.log(m / xmin) / Math.log(xmax / xmin)) * (x1 - x0);
+        const X = (m) => x0 + (Math.log(Math.max(m, xmin) / xmin) / Math.log(xmax / xmin)) * (x1 - x0);
         const Y = (n) => y1 - (Math.log(n / ymin) / Math.log(ymax / ymin)) * (y1 - y0);
         let g = "";
         [1, 10, 100, 1000].forEach((n) => (g += ln(x0, Y(n), x1, Y(n), C.grid) + tx(x0 - 10, Y(n) + 8, AW.n(n), "m f e")));
         g += ln(x0, Y(T.turns), x1, Y(T.turns), C.grid) + tx(x0 - 10, Y(T.turns) + 8, AW.n(T.turns), "m i e");
-        [[1, "1m"], [10, "10m"], [30, "30m"], [60, "1h"], [180, "3h"], [540, "9h"]].forEach(([m, lab]) => (g += ln(X(m), y0, X(m), y1, C.grid) + tx(X(m), y1 + 30, lab, "m f c")));
+        [[1, "1m"], [10, "10m"], [30, "30m"], [60, "1h"], [180, "3h"], [540, "9h"], [1440, "24h"]].filter(([m]) => m < xmax).forEach(([m, lab]) => (g += ln(X(m), y0, X(m), y1, C.grid) + tx(X(m), y1 + 30, lab, "m f c")));
         g += ln(x0, y1 + 0.5, x1, y1 + 0.5, "#33414F");
         // the points with a label
         const agg = [
@@ -930,14 +964,17 @@
           [180, T.over180, `${AW.n(T.over180)} over 3h`],
         ].filter((p) => p[0] > 0 && p[1] > 0);
         const tail = top.map((t, i) => [t.minutes, i + 1]).sort((a, b) => a[0] - b[0]);
-        const pts = agg.map((p) => [p[0], p[1]]).concat([[T.p90Minutes, T.turns * 0.1], [10, T.over10]], tail).filter((p) => p[0] > 0 && p[1] > 0).sort((a, b) => a[0] - b[0]);
+        const pts = agg.map((p) => [p[0], p[1]]).concat([[T.p90Minutes, T.turns * 0.1], [10, T.over10]], tail).filter((p) => p[0] > 0 && p[1] > 0).sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+        if (!pts.length) pts.push([xmin, 1]);
         const dpath = pts.map((p, i) => `${i ? "L" : "M"}${r1(X(p[0]))},${r1(Y(p[1]))}`).join("");
         g += `<path d="M${x0},${r1(Y(T.turns))}L${dpath.slice(1)}V${y1}H${x0}Z" fill="${C.ag}" opacity=".09"/>`;
         g += ln(x0, Y(T.turns), X(pts[0][0]), Y(pts[0][1]), C.ag, 2, `stroke-dasharray="3 5" opacity=".7"`);
         g += `<path d="${dpath}" fill="none" stroke="${C.ag}" stroke-width="2.5" stroke-linejoin="round"/>`;
         tail.forEach((p) => (g += dot(X(p[0]), Y(p[1]), p[1] === 1 ? 7 : 4, p[1] === 1 ? C.hot : C.ag)));
+        let taken = -1; // the right end of the last label above the line
         agg.forEach((p) => {
-          const fits = X(p[0]) + 14 + p[2].length * 10.8 < x1;
+          const fits = X(p[0]) + 14 + p[2].length * 10.8 < x1 && X(p[0]) + 14 > taken;
+          if (fits) taken = X(p[0]) + 14 + p[2].length * 10.8;
           g += dot(X(p[0]), Y(p[1]), 5, C.bg, `stroke="${C.ink}" stroke-width="2"`) + (fits ? tx(X(p[0]) + 14, Y(p[1]) - 8, p[2], "i halo") : tx(X(p[0]) - 14, Y(p[1]) + 30, p[2], "i e halo"));
         });
         const curve = pn("Runs longer than", "", svg(W, y1 + 36, g));
@@ -952,14 +989,14 @@
           const y = 28 + i * rp;
           const col = i === 0 ? C.hot : C.ag;
           q += tx(0, y + 38, String(i + 1), "m f") + tx(40, y + 38, AW.dur(t.minutes), "m s30 b " + (i === 0 ? "h" : "i"));
-          const wd = (t.minutes / top[0].minutes) * bwid;
+          const wd = (t.minutes / (top[0].minutes || 1)) * bwid;
           q += rc(bx, y + 10, bwid, 34, C.cell) + rc(bx, y + 10, wd, 34, col, i === 0 ? "" : `opacity=".85"`);
           const when = `${AW.date(t.date)}, ${t.start} to ${t.end}`;
           if (wd > 330) q += tx(bx + 12, y + 35, when, "b k");
           else q += tx(bx + wd + 12, y + 35, when, "so");
-          q += tx(40, y + 76, `${esc(t.model)} · ${pj(t.project)}`, "") + tx(W, y + 76, AW.n(t.toolCalls), "m so e");
+          q += tx(40, y + 76, [esc(t.model), t.project && pj(t.project)].filter(Boolean).join(" · "), "") + tx(W, y + 76, AW.n(t.toolCalls), "m so e");
         });
-        const runs = pn(`The ${list.length} longest runs`, "", svg(W, 28 + list.length * rp - 10, q));
+        const runs = pn(list.length > 1 ? `The ${list.length} longest runs` : "The longest run", "", svg(W, 28 + list.length * rp - 10, q));
         const I = L.interrupts;
         const gauges = `<div class="row">
           ${tile("AGENTS WORKED ALONE", `${AW.n(T.totalHours)} h`, `${L.leverage.turnHoursPerActiveDay} h per active day`, "a")}
@@ -968,7 +1005,7 @@
         </div>`;
         const t = top[0];
         const body =
-          head("Longest run", AW.dur(t.minutes).replace(" ", "&thinsp;"), "", `One <b class="y">${AW.n(t.promptWords)}-word prompt</b> kept <b class="a">${esc(t.model)}</b> working with nobody typing.`, 214) +
+          head("Longest run", AW.dur(t.minutes).replace(" ", "&thinsp;"), "", `One <b class="y">${t.click ? "click on an answer" : `${AW.n(t.promptWords)}-word prompt`}</b> kept <b class="a">${esc(t.model)}</b> working with nobody typing.`, 214) +
           curve +
           runs +
           gauges;
@@ -1018,7 +1055,7 @@
           const wd = Math.max(2, (p.n / smax) * 220);
           s += tx(cxo, y + 28, esc(p.name), "m i s24") + rc(cxo + 118, y + 6, wd, 28, C.ag, `opacity="${i === 0 ? 1 : 0.8}"`) + tx(cxo + 118 + wd + 10, y + 28, AW.n(p.n), "m so");
         });
-        const shell = pn("Top shell programs", `${sh.length} of <b>${AW.n(T.shellPrograms)}</b>`, svg(W, half * sp, s));
+        const shell = pn("Top shell programs", "times run", svg(W, half * sp, s));
 
         // monthly traces of the git work
         const tr = [
@@ -1054,7 +1091,7 @@
           ${tile("WEB SEARCHES", AW.n(T.web.search), `${AW.n(T.web.fetch)} page fetches`, "a")}
         </div>`;
         const body =
-          head("Tool calls", AW.n(T.total), "", `That is <b class="a">${Math.round(T.perPrompt)} calls</b> for each prompt, and ${T.errorRate > 0 ? `<b class="h">1 in ${Math.round(1 / T.errorRate)}</b>` : "none"} failed.`, 196) +
+          head("Tool calls", AW.n(T.total), "", `That is <b class="a">${Math.round(T.perPrompt)} ${pl(Math.round(T.perPrompt), "call")}</b> for each prompt, and ${T.errorRate > 0 ? `<b class="h">1 in ${Math.round(1 / T.errorRate)}</b>` : "none"} failed.`, 196) +
           kindsP +
           shell +
           months +
@@ -1089,7 +1126,7 @@
         const Y = (v) => top + ch - (v / vmax) * ch;
         let g = "";
         const pts = act.map((i) => [x0 + (i + 0.5) * cw, Y(av[i])]);
-        g += ln(0, Y(V.avgWords), W, Y(V.avgWords), C.ink, 1, `stroke-dasharray="2 6" opacity=".55"`) + tx(0, Y(V.avgWords) - 10, `year: ${Math.round(V.avgWords)}`, "m f");
+        g += ln(0, Y(V.avgWords), W, Y(V.avgWords), C.ink, 1, `stroke-dasharray="2 6" opacity=".55"`) + tx(0, Y(V.avgWords) - 10, `year: ${Math.round(V.avgWords)}`, "m f halo");
         g += `<path d="${pts.map((p, k) => `${k ? "L" : "M"}${r1(p[0])},${r1(p[1])}`).join("")}L${r1(pts[pts.length - 1][0])},${top + ch}L${r1(pts[0][0])},${top + ch}Z" fill="${C.you}" opacity=".1"/>`;
         g += `<path d="${pts.map((p, k) => `${k ? "L" : "M"}${r1(p[0])},${r1(p[1])}`).join("")}" fill="none" stroke="${C.you}" stroke-width="3.5" stroke-linejoin="round"/>`;
         act.forEach((i, k) => {
@@ -1180,11 +1217,11 @@
           "",
           `<div class="six">
             ${big("PROMPTS", AW.n(d.totals.prompts), `${Math.round(d.totals.prompts / Math.max(1, R.activeDays))} per active day`, "y")}
-            ${big("AT API LIST PRICES", AW.usd(L.cost.usd), "at least. not your bill.", "a")}
+            ${big("AT API LIST PRICES", L.cost.byModel.length ? AW.usd(L.cost.usd) : "none", L.cost.byModel.length ? "at least. not your bill." : "no public price", "a")}
             ${big("TOKENS", AW.short(L.tokens.total), `${AW.short(L.leverage.tokensPerPrompt)} per prompt`, "a")}
             ${big("ACTIVE DAYS", AW.n(R.activeDays), st ? `${st.days}-day streak` : "", "y")}
-            ${big("LONGEST RUN", lr ? AW.dur(lr.minutes) : "0m", "from one prompt", "a")}
-            ${big("LIVE AT ONCE", peak ? String(peak.count) : "1", "sessions", "a")}
+            ${big("LONGEST RUN", lr ? AW.dur(lr.minutes) : "0m", lr && lr.click ? "from one click" : "from one prompt", "a")}
+            ${big("LIVE AT ONCE", peak ? String(peak.count) : "1", pl(peak ? peak.count : 1, "session"), "a")}
             ${big("AGENT-STARTED", AW.n(L.delegation.spawns), "agents", "a")}
             ${big("WORDS TYPED", AW.short(L.voice.words), "by you", "y")}
             ${big("TOOL CALLS", AW.short(L.tools.total), "by the agents", "a")}
@@ -1231,7 +1268,7 @@
             "",
             tops("HARNESS", th ? esc(th.name) : "", th ? `${AW.pct(th.share)} of prompts` : "") +
               tops("MODEL", tm ? esc(tm.label) : "", tm ? `${AW.pct(tm.share)} of tokens` : "") +
-              tops("PROJECT", tp ? AW.project(tp.name, 0, o) : "", tp ? `${AW.n(tp.prompts)} prompts` : ""),
+              tops("PROJECT", tp ? AW.project(tp.name, 0, o) : "none", tp ? `${AW.n(tp.prompts)} ${pl(tp.prompts, "prompt")}` : ""),
           )}
         </div>`;
         const body =
@@ -1245,6 +1282,12 @@
       },
     },
   ];
+
+  // every card gives a model the same color
+  for (const s of screens) {
+    const draw = s.render;
+    s.render = (d, o) => (paint(d), draw(d, o));
+  }
 
   (window.AW_ALTS = window.AW_ALTS || []).push({
     id: "telemetry-2",

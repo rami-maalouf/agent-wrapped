@@ -45,9 +45,10 @@
       const k = ((Number(h) % 24) + 24) % 24;
       return `${k % 12 === 0 ? 12 : k % 12} ${k < 12 ? "AM" : "PM"}`;
     },
-    /** 543.1 minutes -> "9h 03m", 42 -> "42m" */
+    /** 543.1 minutes -> "9h 03m", 42 -> "42m", less than half a minute -> "<1m" */
     dur(minutes) {
       const m = Math.round(Number(minutes) || 0);
+      if (m < 1) return "<1m";
       return m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m` : `${m}m`;
     },
     clamp: (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x)),

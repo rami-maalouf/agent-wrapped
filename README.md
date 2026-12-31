@@ -27,7 +27,7 @@ You need [Bun](https://bun.sh). Then one command:
 bunx github:rami-maalouf/agent-wrapped
 ```
 
-It reads your history, writes `agent-wrapped-<year>/index.html` in the folder you are in, and opens it.
+It reads your history, writes `agent-wrapped-<year>/index.html` in the folder you are in, and opens it. The year is this year, and in January it is the year that just ended.
 
 ```bash
 bunx github:rami-maalouf/agent-wrapped --year 2025   # a different year
@@ -38,14 +38,14 @@ bunx github:rami-maalouf/agent-wrapped --help        # every option
 You ran it before and you still get the old cards? `bunx` keeps the copy it downloaded first. Name the release to get the new one:
 
 ```bash
-bunx github:rami-maalouf/agent-wrapped#v0.3.1
+bunx github:rami-maalouf/agent-wrapped#v0.3.2
 ```
 
-In the page: the arrow keys move between cards, `S` saves the card as a 1080 x 1920 image, `N` shows or hides project names, and "the numbers" explains how each number was counted.
+In the page: the arrow keys move between cards, `S` saves the card as a 1080 x 1920 image, `N` hides the names of your projects and machines, and "the numbers" explains how each number was counted.
 
 ## More than one machine
 
-Your agents also run on a second Mac, a Linux box or a server? One page can count them all. Active days, streaks and parallel sessions are computed from all machines together, so they are correct, and a "fleet" card shows where the work ran.
+Your agents also run on a second Mac, a Linux box or a server? One page can count them all. Active days, streaks and parallel sessions are computed from all machines together, so they are correct, and the projects card shows how much of the work ran on each machine. A machine that could not be read is named in the terminal and in the page.
 
 ```bash
 bunx github:rami-maalouf/agent-wrapped fleet
@@ -76,7 +76,7 @@ bunx github:rami-maalouf/agent-wrapped export                    # no ssh, no Ta
 bunx github:rami-maalouf/agent-wrapped --with mini.awr           # count that file
 ```
 
-Each machine needs Bun. Each machine reduces its own history before anything moves: an export holds times, counts, model names, tool names, project names, pull request links and the single words of each prompt in sorted order. It holds no prompt sentences, no command lines and no file paths. A session that two machines hold, for example in a synced folder, is counted once.
+Each machine needs Bun. Each machine reduces its own history before anything moves: an export holds times, counts, model names, tool names, project names, pull request links and the single words of each prompt in sorted order, and prompts of four words or fewer. It holds no longer prompt, no command lines and no file paths. A session that two machines hold, for example in a synced folder, is counted once.
 
 ## What it reads
 
@@ -99,7 +99,7 @@ Every store is opened read-only. A missing store is skipped. A machine with no h
 - `discover` and `fleet` read `~/.ssh/config` for host names, and they try a connection to each machine they find. They read nothing on a machine before you confirm it.
 - A `.awr` export file is private. Move it only between your own machines, and delete it when the page is built.
 - `wrapped.json`, written next to the page, holds counts, model names, project names, single words and very short repeated prompts (four words or fewer). It holds no other prompt text.
-- Project names are hidden in the page until you press `N`. Check a card before you post it: the voice card shows the words and the short prompts you type most.
+- The page shows the real names of your projects and machines. Press `N` to hide them before you save a card to post: each name becomes a stand-in such as "Project A". Check a card before you post it: the voice card shows the words and the short prompts you type most.
 
 ## Limits
 

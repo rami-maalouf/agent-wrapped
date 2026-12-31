@@ -18,6 +18,7 @@ button:disabled { opacity: 0.3; cursor: default; }
 .dock { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
 .dock button { height: 34px; padding: 0 14px; font-size: 14px; letter-spacing: 0.02em; }
 .dock button.on { border-color: #d7f24a; color: #d7f24a; }
+.dock button.warn { border-color: #ff5c9a; color: #ff5c9a; }
 .hint { position: fixed; left: 16px; bottom: 14px; font-size: 12px; color: #55626f; }
 .solo .side, .solo .bars, .solo .hint, .solo .dock .save, .solo .dock .saveall, .solo .dock .names { display: none; }
 .toast { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); background: #e8eef4; color: #06121a; font-size: 14px; padding: 8px 14px; border-radius: 8px; z-index: 30; }
