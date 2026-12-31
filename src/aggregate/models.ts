@@ -13,11 +13,17 @@ export function modelInfo(raw: string): ModelInfo {
   if (hit) return hit;
   let id = raw.toLowerCase().trim();
   // drop provider prefixes, bracket tags, date stamps and effort suffixes
-  id = id.replace(/^(us\.|eu\.|global\.)?(anthropic|openai|google|xai)[./]/, "");
+  id = id.replace(/^(us\.|eu\.|apac\.|global\.)?(anthropic|openai|google|xai)\./, "").replace(/^([\w.-]+\/)+/, "");
   id = id.replace(/\[.*?\]/g, "");
   id = id.replace(/[-@]20\d{6}(-v\d+(:\d+)?)?$/, "");
+  id = id.replace(/-preview(-\d{2}-\d{2,4})?$/, "");
   id = id.replace(/-(none|minimal|low|medium|high|xhigh|max|ultra|thinking|fast|preview|latest)$/g, "");
   id = id.replace(/-(none|minimal|low|medium|high|xhigh|max|ultra|thinking|fast)$/g, "");
+
+  // apps write the version of one model in different ways: gpt-6-3-astra and gpt-6.3-astra,
+  // claude-4.5-haiku and claude-haiku-4-5. use the form of the vendor, so one model counts once
+  if (/^claude-/.test(id)) id = id.replace(/(\d)\.(\d)/g, "$1-$2").replace(/^claude-(\d+(?:-\d+)?)-([a-z]+)$/, "claude-$2-$1");
+  else id = id.replace(/^((?:[a-z]+-)*[a-z]*\d+)-(\d{1,2})(?=-|$)/, "$1.$2");
 
   let vendor = "Other";
   if (/claude|opus|sonnet|haiku|fable|mythos/.test(id)) vendor = "Anthropic";
@@ -40,7 +46,7 @@ export function modelInfo(raw: string): ModelInfo {
   } else {
     label = id.replace(/-(\d+)-(\d+)\b/, " $1.$2").replace(/-/g, " ");
   }
-  label = label.replace(/\b[a-z]/g, (c) => c.toUpperCase()).replace(/^Gpt/, "GPT");
+  label = label.replace(/\b[a-z]/g, (c) => c.toUpperCase()).replace(/^(Gpt|Glm|Swe)\b/, (w) => w.toUpperCase());
 
   const info = { id, label, vendor };
   cache.set(raw, info);
