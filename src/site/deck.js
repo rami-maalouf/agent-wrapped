@@ -115,30 +115,6 @@
     return { g, dx, mp, mt };
   };
 
-  // the ten identity scores, the same rules as src/aggregate/archetype.ts
-  const scores = (w) => {
-    const cl = (x) => Math.max(0, Math.min(1, x));
-    const p = Math.max(1, w.totals.prompts);
-    const top = (w.models[0] || {}).share || 0;
-    const strong = w.harnesses.filter((h) => h.share >= 0.08).length;
-    const conc = w.totals.wallHours ? w.totals.agentHours / w.totals.wallHours : 1;
-    const peak = (w.records.peakParallel || {}).count || 1;
-    const streak = (w.records.longestStreak || {}).days || 0;
-    const list = [
-      { name: "Conductor", line: "You do not write the music. You point, and the whole pit plays.", score: cl(w.delegation.spawns / p / 0.25) * 0.5 + cl((peak - 2) / 8) * 0.3 + cl((conc - 1) / 1.5) * 0.2, why: `${AW.n(w.delegation.spawns)} agents started by agents, ${peak} live at once` },
-      { name: "Night Shift", line: "The best ideas clock in after everyone else clocks out.", score: cl(w.records.nightShare / 0.3), why: `${Math.round(w.records.nightShare * 100)}% of prompts, 10 PM to 5 AM` },
-      { name: "Dawn Patrol", line: "First light, first prompt. The agents were up before the coffee.", score: cl(w.records.morningShare / 0.3), why: `${Math.round(w.records.morningShare * 100)}% of prompts before 10 AM` },
-      { name: "Polyglot", line: "Loyal to no lab. You speak every model's dialect.", score: cl((strong - 1) / 2) * 0.6 + cl((w.modelCount - 3) / 10) * 0.4, why: `${w.harnesses.length} harnesses, ${w.modelCount} model names` },
-      { name: "Loyalist", line: "You found the one, and you never looked back.", score: cl((top - 0.7) / 0.25) * (strong <= 1 ? 1 : 0.5), why: `top model: ${Math.round(top * 100)}% of tokens` },
-      { name: "Marathoner", line: "Other people take days off. You take a different project.", score: cl(streak / 60) * 0.6 + cl(w.totals.activeDays / 300) * 0.4, why: `${streak}-day streak, ${w.totals.activeDays} active days` },
-      { name: "Novelist", line: "Why say it in ten words when a full chapter is available?", score: cl((w.voice.avgWords - 40) / 120), why: `${w.voice.avgWords} words in the average prompt` },
-      { name: "Sniper", line: "Few words. One shot. The agents do the rest.", score: cl((14 - w.voice.medianWords) / 10) * 0.6 + cl(w.tools.perPrompt / 40) * 0.4, why: `typical prompt ${w.voice.medianWords} words, ${Math.round(w.tools.perPrompt)} tool calls each` },
-      { name: "Shipper", line: "Talk is cheap. You measure the year in merged diffs.", score: cl(w.code.prs / 200) * 0.6 + cl(w.code.commits / 1500) * 0.4, why: `${AW.n(w.code.prs)} pull requests, ${AW.n(w.code.commits)} commits` },
-      { name: "Backseat Driver", line: "You let the agent drive. You also grab the wheel a lot.", score: cl(w.chaos.perHundredPrompts / 12), why: `${AW.n(w.chaos.interrupts)} stops by hand, ${w.chaos.perHundredPrompts} per 100 prompts` },
-    ];
-    return list.sort((a, b) => b.score - a.score);
-  };
-
   // dark or light text on a fill, from the fill's brightness
   const onColor = (hex) => {
     const v = parseInt(String(hex).slice(1), 16);
@@ -1199,15 +1175,15 @@
     {
       id: "share",
       topic: "share",
-      also: ["identity"],
+      also: ["need"],
       title: "The year on one card",
-      metrics: ["identity title", "prompts", "list-price equivalent", "tokens", "active days and streak", "longest run", "sessions live at once", "agents started by agents", "words typed", "tool calls", "the year day by day", "top model each week", "top harness, model and project", "prompts by hour"],
-      method: "The title comes from ten fixed rules that score your own numbers; the highest score wins. The dollar value is an estimate at API list prices and a lower bound, not a bill. The strip shows prompts (up) and tokens (down) for each day; the band under it is the model with the most tokens in each week. The hour chart is the share of the year's prompts in each hour, with the day starting at 5 AM.",
+      metrics: ["what you need to do", "prompts", "list-price equivalent", "tokens", "active days and streak", "longest run", "sessions live at once", "agents started by agents", "words typed", "tool calls", "the year day by day", "top model each week", "top harness, model and project", "prompts by hour"],
+      method: "The title comes from ten habits. Each one has a usual number and a number that counts as a lot, and the habit where you are furthest past the usual number wins. The dollar value is an estimate at API list prices and a lower bound, not a bill. The strip shows prompts (up) and tokens (down) for each day; the band under it is the model with the most tokens in each week. The hour chart is the share of the year's prompts in each hour, with the day starting at 5 AM.",
       render(d, o) {
         const L = d.lab;
         const yr = L.meta.year;
         const R = L.rhythm;
-        const A = d.archetype || { name: "", line: "" };
+        const N = d.need || { name: "", line: "" };
         const lr = (L.tasks.longest || [])[0];
         const peak = L.parallel.peak;
         const st = R.longestStreak;
@@ -1272,9 +1248,9 @@
           )}
         </div>`;
         const body =
-          `<div class="rd"><div class="kk">You are</div>
-            <div class="idn" style="font-size:${A.name.length > 15 ? 104 : 124}px">${esc(A.name)}</div>
-            <p class="ln"><b>${esc(A.line)}</b></p></div>` +
+          `<div class="rd"><div class="kk">You need to</div>
+            <div class="idn" style="font-size:${N.name.length > 15 ? 128 : 146}px">${esc(N.name)}</div>
+            <p class="ln">${esc(N.line)}</p></div>` +
           grid +
           strip +
           day;

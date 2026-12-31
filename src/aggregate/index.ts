@@ -7,7 +7,7 @@ import type { MachineInfo } from "../fleet.ts";
 import type { NameCount, Wrapped } from "../wrapped.ts";
 import { harnessOfProvider, mergeT3 } from "./merge.ts";
 import { modelInfo, vendorOfProvider } from "./models.ts";
-import { pickArchetype } from "./archetype.ts";
+import { pickNeed } from "./need.ts";
 import { BUILTIN, MAX_TYPED_WORDS, digestPrompt, digestShell } from "./digest.ts";
 
 export const HARNESS_NAMES: Record<string, string> = {
@@ -635,7 +635,7 @@ export function aggregate(input: AggregateInput): Wrapped {
       interrupts: results.reduce((a, r) => a + r.interrupts.length, 0),
       perHundredPrompts: 0,
     },
-    archetype: { id: "", name: "", line: "", reasons: [], runnerUp: null },
+    need: { id: "", name: "", line: "", score: 0, runnerUp: null },
   };
   if (machines.length > 1) {
     // the share is of tokens: a machine that only runs agents has no typed prompts
@@ -647,6 +647,6 @@ export function aggregate(input: AggregateInput): Wrapped {
       .sort((a, b) => b.share - a.share || b.prompts - a.prompts);
   }
   wrapped.chaos.perHundredPrompts = prompts ? Math.round((wrapped.chaos.interrupts / prompts) * 1000) / 10 : 0;
-  wrapped.archetype = pickArchetype(wrapped);
+  wrapped.need = pickNeed(wrapped);
   return wrapped;
 }

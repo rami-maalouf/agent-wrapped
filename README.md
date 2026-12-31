@@ -17,7 +17,7 @@ The ten cards:
 7. **Endurance**: the longest runs from one prompt.
 8. **Tools**: tool calls by kind, shell programs and git.
 9. **Voice**: prompt length over the year, your most used words and prompts, and the word of each month.
-10. **Share**: the whole year on one card.
+10. **Share**: the whole year on one card, and the one thing your agents say you need to do.
 
 ## Run it
 

@@ -158,11 +158,12 @@ export interface Wrapped {
   chaos: { interrupts: number; perHundredPrompts: number };
   /** only when the page counts more than one machine. sessions are those with a prompt. share is of all tokens, 0..1 */
   machines?: { name: string; platform: string; prompts: number; sessions: number; tokens: number; toolCalls: number; activeDays: number; share: number }[];
-  archetype: {
+  /** the one thing you need to do. score is 1 where the habit counts as "a lot" */
+  need: {
     id: string;
     name: string;
     line: string;
-    reasons: string[];
+    score: number;
     runnerUp: string | null;
   };
 }
